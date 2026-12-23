@@ -5,11 +5,8 @@ category: schedules-batching
 modalities:
   - modality-agnostic
 era: 2024
-summary: "Covers the three major non-cosine LR decay families: horizon-agnostic inverse-sqrt (`rsqrt` / Noam), WSD `1-sqrt` cooldown curves (Hägele et al. 2024), and Straight-to-Zero linear decay (D2Z, Bergsma et al. 2025) showing decaying to `0` rather than `0.1 * peak_lr` yields major compute savings at compute-optimal budgets."
-optimizes:
-  - compute-efficiency
-  - sample-efficiency
-  - stability
+summary: "Compares fixed-horizon linear decay to zero, a late square-root cooldown and inverse-square-root decay. The choice controls when the learning rate falls and how much flexibility remains to extend training."
+optimizes: [compute-efficiency, sample-efficiency]
 evidence_tier: T1_replicated_ablation
 aliases:
   - D2Z
@@ -24,8 +21,9 @@ scale_regimes:
   - small-mid
   - large
   - frontier
-scaling_verdict: scales-up
-trades_off: []
+scaling_verdict: regime-dependent
+trades_off: [downstream-inference]
+step_overhead: zero
 blast_radius: config-only
 symptoms_addressed:
   - late-stage-plateau
@@ -47,8 +45,8 @@ observations:
       params_total: "LLM scaling suite across compute-optimal budgets"
       hardware: "Cerebras CS-3"
     outcome: positive
-    metric: "tokens_per_param_to_target_val_loss"
-    delta: "Linear decay-to-zero (D2Z) consistently outperformed standard cosine 10x decay (to 0.1 * peak_lr), matching lower loss targets with up to 60% fewer tokens-per-parameter at compute-optimal scales"
+    metric: "loss_at_different_token_budgets"
+    delta: "With a 610M model, D2Z at 80 tokens per parameter achieved lower loss than 10x decay at 200 tokens per parameter."
     notes: "Framed AdamW as an EMA balancing early bias reduction (high LR) and late variance reduction (decay to zero)."
     source_url: "https://arxiv.org/abs/2502.15938"
     locator: "Abstract, Section 2-4"
@@ -77,7 +75,6 @@ assumptions:
   relies_on:
     - "Target training stop step `T` (or cooldown window `T_decay`) is known when decaying all the way to `0`."
     - "Post-training / continued pretraining after a `lr=0` checkpoint will explicitly re-warmup the LR rather than resuming at `0`."
-  why_it_stalled: "Decades of BERT/GPT-3/Chinchilla recipes copied `min_lr = 0.1 * peak_lr` with cosine decay out of habit — practitioners feared `min_lr = 0` would hurt adaptability, even though decaying to zero cleanly suppresses late-stage gradient noise variance."
 sources:
   - title: "Straight to Zero: Why Linearly Decaying the Learning Rate to Zero Works Best for LLMs"
     url: "https://arxiv.org/abs/2502.15938"
@@ -90,84 +87,60 @@ sources:
     kind: paper
 ---
 
-## Problem & Motivation
+## Mechanism
 
-Standard `cosine-lr-schedule` training almost universally sets `min_lr = 0.1 * peak_lr` (a 10× decay) and commits to a fixed total horizon `T` before step 1. That leaves **two major inefficiencies** on the table:
-1. Stopping at `0.1 * peak_lr` leaves substantial stochastic gradient noise inside the final weights (preventing optimal variance reduction at the end of training — Bergsma et al. 2025).
-2. Committing to a fixed cosine curve forbids extending or branching scaling-law experiments mid-run.
+Linear D2Z goes from peak LR to zero across the remaining horizon. A warmup-stable-decay schedule holds the peak until a short `1 - sqrt(progress)` cooldown. Inverse-square-root decay allows the LR to decline without deciding a stop date, then optionally transitions to a linear tail from the current rate.
 
-**Linear Decay-to-Zero (D2Z)** fixes the first problem directly (dropping `min_lr` from `0.1 * peak_lr` to **`0.0`** with a simple straight line!), while **`1-sqrt` WSD cooldown** and **horizon-agnostic `rsqrt`** fix both horizon lock-in and optimal variance collapse.
+## Minimal Clean-Room Pseudocode
 
-## Mechanism & Clean-Room Architecture
-
-After linear warmup over $W$ steps to peak learning rate $\eta_{\max}$:
-
-- **Linear D2Z (fixed horizon $T$):** $\eta(t) = \eta_{\max} \cdot \left(1 - \frac{t - W}{T - W}\right)$.
-- **WSD `1-sqrt` cooldown (starts at $T_s = T - D$ for cooldown length $D$):** $\eta(t) = \eta_{\max} \cdot \left(1 - \sqrt{\frac{t - T_s}{D}}\right)$ — drops faster early in cooldown and lingers longer near low LRs to settle smoothly into the basin minimum.
-- **Inverse-sqrt (`rsqrt`, Zhai et al. 2021) + short linear cooldown:** $\eta(t) = \eta_{\max} \cdot \frac{\sqrt{W + s_0}}{\sqrt{t + s_0}}$, then linearly decay $\to 0$ during final cooldown.
+Use zero-based optimizer update indices. The last scheduled update is `total_steps - 1`. A zero endpoint deliberately leaves weights unchanged on that update, though optimizer moments may advance. To make zero a boundary after training instead, evaluate a curve with one additional step.
 
 ```python
 import math
 
-def get_lr(
-    step: int,
-    total_steps: int,
-    warmup_steps: int,
-    peak_lr: float,
-    mode: str = "linear_d2z",      # "linear_d2z" | "wsd_1_minus_sqrt" | "rsqrt"
-    cooldown_frac: float = 0.2,
-    rsqrt_timescale: int = 10000,
-) -> float:
+def get_lr(step, total_steps, warmup_steps, peak_lr, mode="linear_d2z",
+           cooldown_frac=0.2, rsqrt_timescale=10000, min_lr=0.0):
+    if not (0 <= step < total_steps and 0 <= warmup_steps < total_steps):
+        raise ValueError("Invalid step or warmup")
+    if not 0 <= min_lr <= peak_lr or rsqrt_timescale <= 0:
+        raise ValueError("Invalid rate or timescale")
+    if mode not in ("linear_d2z", "wsd_1_minus_sqrt", "rsqrt"):
+        raise ValueError("Unknown schedule")
+    peak_step = max(0, warmup_steps - 1)
+    end = total_steps - 1
+    if end <= peak_step or not 0 < cooldown_frac <= 1:
+        raise ValueError("Reserve at least one decay interval")
     if step < warmup_steps:
-        return peak_lr * (step + 1) / max(warmup_steps, 1)
-
+        return peak_lr * (step + 1) / warmup_steps
     if mode == "linear_d2z":
-        progress = min(1.0, (step - warmup_steps) / max(total_steps - warmup_steps, 1))
-        return peak_lr * (1.0 - progress)
-
-    cooldown_steps = max(1, int(total_steps * cooldown_frac))
-    decay_start = total_steps - cooldown_steps
-
+        fraction = (end - step) / (end - peak_step)
+        return min_lr + (peak_lr - min_lr) * fraction
+    tail = max(1, round(total_steps * cooldown_frac))
+    start = end - tail
+    if start < peak_step:
+        raise ValueError("Cooldown overlaps warmup")
+    u = max(0, step - start) / tail
     if mode == "wsd_1_minus_sqrt":
-        if step < decay_start:
-            return peak_lr
-        u = min(1.0, (step - decay_start) / cooldown_steps)
-        return peak_lr * (1.0 - math.sqrt(u))
-
-    if mode == "rsqrt":
-        base = peak_lr * math.sqrt((warmup_steps + rsqrt_timescale) / (step + rsqrt_timescale))
-        if step < decay_start:
-            return base
-        # Linear tail cooldown to 0
-        u = min(1.0, (step - decay_start) / cooldown_steps)
-        return base * (1.0 - u)
-
-    raise ValueError(f"Unknown schedule mode: {mode}")
+        return min_lr + (peak_lr - min_lr) * (1 - math.sqrt(u))
+    elapsed = min(step, start) - peak_step
+    base = peak_lr / math.sqrt(1 + elapsed / rsqrt_timescale)
+    return min_lr + (max(base, min_lr) - min_lr) * (1 - u)
 ```
 
-## Practitioner Gotchas & Code-vs-Paper Divergences
+## Practitioner Gotchas
 
-- **Zero LR hurts *mid-run* checkpoints if stopped early:** Under aggressive D2Z, the final 10–15% of training produces a sharp loss plunge; comparing a D2Z run against cosine at `50%` progress is misleading because rankings routinely flip during the final decay to zero (`2509.02046`).
-- **Late data-mix shift warning:** Once LR falls below `~0.05 * peak_lr`, the model barely absorbs new factual domains. If running `mid-training-annealing-cooldown` with fresh high-quality data, start the domain switch at the *start* of cooldown (before LR approaches `0`).
-- **Weight decay interaction at `lr -> 0`:** In decoupled AdamW (`w <- w * (1 - lr * wd)`), decaying `lr` to `0` naturally turns off weight decay smoothly at the end of training — which is desirable! Just double-check that custom WD hooks don't apply unscaled constant `wd` independently of `lr` when `lr = 0`.
-- **Re-warming for continual pretraining:** If you intend to run Stage 2 continual pretraining from a D2Z checkpoint, apply a brief LR re-warmup (e.g. `1–5%` of Stage 2 steps) — or branch Stage 2 from a pre-cooldown `wsd_1_minus_sqrt` / `rsqrt` checkpoint!
+**In-distribution vs. out-of-distribution (OOD) over-annealing warning.** Bergsma et al. (2502.15938, Sections 3–4 and Appendix A) report wins on large web mixtures including SlimPajama at compute-optimal and longer budgets. The main runs fit within a single epoch of the web corpus. They do not establish a benefit for repeated passes over a small dataset. Late annealing on a narrow corpus can lower in-domain validation loss while worsening OOD perplexity. This transfer risk needs separate evaluation.
+
+In AdamW, shrinkage is `lr * wd` and the data step also scales with LR. Both vanish at `min_lr=0.0`. Zero LR alone cannot explain a change in generalization. Compare a zero endpoint to `0.02–0.1 * peak_lr` on small or repeated corpora, following both in-domain and mixed-domain held-out loss through cooldown. A positive floor changes the schedule and can also allow further overfitting.
 
 ## Knobs & Hyperparameters
 
-| Knob | Safe Default | Typical Range | Coupling / Retuning Notes |
-|---|---|---|---|
-| `min_lr` | `0.0` (exact zero!) | `0.0 – 0.01 * peak_lr` | Core D2Z finding: dropping from `0.1x` to `0.0` improves final loss significantly. |
-| `cooldown_frac` (`WSD`) | `0.15 – 0.20` | `0.10 – 0.30` | `1-sqrt` beats linear inside short WSD cooldowns (Hägele et al. 2024). |
-| `warmup_steps` | `0.5% – 5%` of run | `200 – 4000` steps | Use longer warmup if peak LR is near the stability edge. |
-| `peak_lr` | Often slightly *higher* (`~1.1–1.3x`) for D2Z than cosine | Tune via proxy sweep | Because linear decays sooner than cosine, peak LR can tolerate slight increase. |
+Tune peak LR separately for each curve. In PyTorch, write the rate into each optimizer group before stepping, preserving group multipliers. Advance the index once per successful optimizer update, including after gradient accumulation. Avoid a second scheduler overwriting it.
 
 ## 100-Step Smoke Test
 
-1. Plot `get_lr(step)` over `[0, total_steps]` before launching: assert `lr(0) > 0`, peak equals `peak_lr` at `warmup_steps`, curve has **zero discontinuities**, and `lr(total_steps) == 0.0`.
-2. Log `lr` directly from `optimizer.param_groups[0]["lr"]` (not just the config formula) to verify PyTorch/scheduler hooks aren't skipping steps or clamping `min_lr` unexpectedly.
-3. Confirm AdamW weight decay scales down proportionally with `lr` as training enters cooldown.
+Trace all three schedules with five warmup steps. Check peak at index 4, exact floor at 99, monotone post-peak rates and the actual logged group LRs. For the inverse-square-root tail, verify equal decrements from the branch point to the floor.
 
 ## When NOT to Use
 
-- Do **not** commit to a full-run `linear_d2z` from step 1 if you plan to evaluate/branch intermediate checkpoints at unknown future horizons (`2x`, `4x`, `8x` tokens) — use `wsd_1_minus_sqrt` or `rsqrt` so you keep a healthy pre-cooldown trunk!
-- Avoid `min_lr = 0` during *continual* adaptation phases where you intend to keep training seamlessly on a stream of shifting online data without restarting cooldowns.
+Avoid a fixed D2Z horizon if the stopping budget is unknown or adaptation must continue without restarting LR. Keep a pre-cooldown checkpoint for new data mixtures.

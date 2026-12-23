@@ -5,7 +5,7 @@ category: ffn-activations
 modalities:
   - modality-agnostic
 era: 2020
-summary: "Replaces the 2-matrix ReLU/GELU MLP with a 3-matrix multiplicative gated FFN (SiLU(x W_gate) * (x W_up)) W_down at 8/3 * d_model hidden width, delivering consistent iso-FLOP perplexity gains across almost every modern Transformer."
+summary: "Gates an FFN projection with a SiLU branch. A hidden width near 8/3 times the model width matches the matrix budget of a conventional 4x FFN before rounding."
 optimizes:
   - sample-efficiency
   - compute-efficiency
@@ -20,8 +20,8 @@ scale_regimes:
   - large
   - frontier
 scaling_verdict: scales-up
-trades_off:
-  - stability
+trades_off: [stability, systems-throughput]
+step_overhead: low
 blast_radius: local-module
 symptoms_addressed:
   - slow-convergence
@@ -52,43 +52,41 @@ sources:
 
 ## Mechanism
 
-Standard Transformer MLPs compute `ReLU/GELU(x W_1) W_2` with intermediate dimension `4 d`. **SwiGLU** adds a multiplicative elementwise gate:
-
-```
-SwiGLU(x) = (SiLU(x W_gate) ⊙ (x W_up)) W_down
-```
-
-To keep total FFN parameter count and FLOPs identical to a `4d` two-matrix MLP (`2 × 4d² = 8d²`), SwiGLU reduces the intermediate dimension by `2/3` to `d_ff = (8/3) d` (rounded up to a hardware-friendly multiple of `128` or `256`, e.g., `256` for Tensor Core/FP8 tile alignment).
+A bias-free two-matrix FFN of width `4d` has `8d²` parameters. A gated FFN of width `h` has `3dh`. Matching matrix parameters and leading matmul FLOPs therefore requires `h = (8/3) * d` before rounding. Keeping `4d` in the gated version increases FFN matrix parameters by 50%. Activation traffic and nonlinear operations still differ at equal matrix counts.
 
 ## Minimal Clean-Room Pseudocode
 
 ```python
 import torch
-import torch.nn as nn
-import torch.nn.functional as F
+from torch import nn
+from torch.nn import functional as F
 
 class SwiGLUFFN(nn.Module):
-    def __init__(self, d_model: int, d_ff: int):
+    def __init__(self, d_model: int, multiple: int = 1):
         super().__init__()
-        # Fuse W_gate and W_up into a single GEMM for higher Tensor Core utilization!
-        self.w_gate_up = nn.Linear(d_model, 2 * d_ff, bias=False)
-        self.w_down = nn.Linear(d_ff, d_model, bias=False)
+        if min(d_model, multiple) < 1:
+            raise ValueError("Expected positive dimensions")
+        h = ((8 * d_model + 3 * multiple - 1) // (3 * multiple)) * multiple
+        self.gate_up = nn.Linear(d_model, 2 * h, bias=False)
+        self.down = nn.Linear(h, d_model, bias=False)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        gate, up = self.w_gate_up(x).chunk(2, dim=-1)
-        return self.w_down(F.silu(gate) * up)
+    def forward(self, x: torch.Tensor):
+        gate, up = self.gate_up(x).chunk(2, dim=-1)
+        return self.down(F.silu(gate) * up)
 ```
+
+## Practitioner Gotchas
+
+The packed projection produces two views. Avoid in-place SiLU on a `chunk` result. Check gate/up order when importing weights or partitioning across devices. Each shard needs matching gate and up channels. One input GEMM still writes `2h` activations unless the backend fuses more operations.
 
 ## Hyperparameter Knobs & Safe Defaults
 
-- **Hardware alignment:** Round `d_ff` to a multiple of `256` (or `128 * TP_degree`) so both BF16 Tensor Cores and `fp8-blockwise-training` (`1×128` tiles) avoid padding waste.
-- **No biases (`bias=False`):** Removing FFN biases improves throughput and matches or slightly improves stability at scale.
-- **Fuse `W_gate` + `W_up`:** Always fuse into one `d_model -> 2 * d_ff` matmul (and fuse `SiLU(gate) * up` via `torch.compile` or Liger Triton kernel) to save a full HBM round-trip.
+Choose `multiple` from local tile and sharding constraints. Report actual `3dh` after rounding, especially on small models. The low rating assumes matched widths and efficient gate execution. Benchmark eager activation traffic and peak memory.
 
 ## 100-Step Smoke Test
 
-- Verify `d_ff % 128 == 0`, confirm fused `w_gate_up` runs as a single GEMM, and monitor `max(|SiLU(gate) * up|)` entering `w_down` (SwiGLU's product of two unbounded linear projections can produce severe quadratic outliers later in training!).
+Compare the packed projection against two separate projections with identical weights. Check gradients to both halves, output shape and the product's peak magnitude before down-projection. Large products can overflow low-precision formats.
 
-## Tradeoffs, Failure Modes & Scale Behavior
+## When NOT to Use
 
-- **FP8 / FP4 Outlier Trap (important practitioner lore!):** Because `SiLU(x W_gate) * (x W_up)` multiplies two linear projections together, large weight norms can generate massive quadratic activation outliers right before `W_down`—the #1 source of coarse-FP8 training divergence! This motivates both `fp8-blockwise-training` and renewed 2025–2026 interest in `relu-squared-activation` (Nemotron-H, `modded-nanogpt`).
+Keep a simpler FFN if padding, saved activations or an unfused gate consume the budget without improving held-out loss at matched time.

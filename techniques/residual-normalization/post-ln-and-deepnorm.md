@@ -18,6 +18,7 @@ scale_regimes:
   - frontier
 scaling_verdict: scales-up
 trades_off: []
+step_overhead: low
 blast_radius: local-module
 symptoms_addressed:
   - grad-norm-explosion
@@ -51,7 +52,7 @@ observations:
     metric: "max_trainable_depth"
     delta: "Scaled Post-LN cleanly to 1,000 layers without divergence by scaling the residual branch by alpha=(2N)^(1/4) and shrinking sublayer projection init by beta=(8N)^(-1/4)"
     notes: "Showed Post-LN's higher representational capacity can be stabilized via strict update-bound scaling (published 2022, grouped here with 2017 Post-LN for historical continuity); modern models (Gemma 2/3, OLMo 2) instead adopt Sandwich/Peri-LN (Pre-LN + post-sublayer RMSNorm inside the residual branch) to get both Pre-LN gradient flow and bounded residual variance."
-    source_url: "https://doi.org/10.1109/tpami.2024.3386927"
+    source_url: "https://arxiv.org/abs/2203.00555"
     locator: "Section 3, Table 1-2"
 assumptions:
   relies_on:
@@ -62,7 +63,7 @@ sources:
     url: "https://arxiv.org/abs/2002.04745"
     kind: paper
   - title: "DeepNet: Scaling Transformers to 1,000 Layers"
-    url: "https://doi.org/10.1109/tpami.2024.3386927"
+    url: "https://arxiv.org/abs/2203.00555"
     kind: paper
 ---
 

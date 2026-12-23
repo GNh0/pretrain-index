@@ -22,6 +22,7 @@ scale_regimes:
 scaling_verdict: scales-up
 trades_off:
   - systems-throughput
+step_overhead: high-unless-fused
 blast_radius: distributed-kernel
 symptoms_addressed:
   - late-stage-plateau

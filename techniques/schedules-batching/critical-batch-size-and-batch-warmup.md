@@ -22,6 +22,7 @@ scale_regimes:
   - frontier
 scaling_verdict: scales-up
 trades_off: []
+step_overhead: zero
 blast_radius: config-only
 symptoms_addressed:
   - slow-convergence

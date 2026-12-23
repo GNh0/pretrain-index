@@ -21,6 +21,7 @@ scale_regimes:
 scaling_verdict: regime-dependent
 trades_off:
   - sample-efficiency
+step_overhead: low
 blast_radius: optimizer-loop
 symptoms_addressed:
   - slow-convergence

@@ -7,8 +7,25 @@ import { buildCatalog, WORKER_BUNDLE_PATH } from "../src/build.ts";
 import { CatalogDB } from "../src/db.ts";
 import { createBundleAssetProvider, MemoryCatalogStore, type WorkerBundle } from "../src/memory-store.ts";
 import { createNodeAssetProvider } from "../src/node-assets.ts";
+import { resolveHardwareBackend } from "../src/search-scoring.ts";
+import { sliceMarkdownSections } from "../src/markdown.ts";
 import { validateCorpus } from "../src/parser.ts";
 import { createSchemas, loadTaxonomy } from "../src/schema.ts";
+
+function mcpClient(app: ReturnType<typeof createApp>) {
+  return async function call(name: string, args: Record<string, unknown>, error?: RegExp) {
+    const res = await app.request("/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    const { result } = await res.json() as { result: { isError?: boolean; content: { text: string }[] } };
+    const text = result.content[0].text;
+    assert.equal(Boolean(result.isError), Boolean(error), text.slice(0, 180));
+    if (error) return assert.match(text, error);
+    return JSON.parse(text);
+  };
+}
 
 describe("pretrain-index corpus & engine", () => {
   let db: CatalogDB;
@@ -143,6 +160,60 @@ describe("pretrain-index corpus & engine", () => {
     }
   });
 
+  it("resolves accelerator names without guessing unknown backends", () => {
+    for (const { id } of loadTaxonomy().hardware_backends) {
+      assert.deepEqual(resolveHardwareBackend(id), { id });
+    }
+    for (const [raw, id] of [
+      ["L4", "cuda-ampere-ada"], ["H100", "cuda-hopper-blackwell"], ["M3", "apple-mlx"],
+      ["NVL72", "cuda-multi-node"], ["V5P", "tpu"], ["MI355X", "amd-rocm"],
+      ["Trn2", "aws-trainium"], ["any", "hardware-agnostic"],
+    ]) {
+      assert.deepEqual(resolveHardwareBackend(raw), { id, resolvedFrom: raw });
+    }
+    for (const raw of ["banana-gpu", "H1000", "", undefined]) assert.equal(resolveHardwareBackend(raw), null);
+  });
+
+  it("validates optional step cost and softly penalizes either throughput signal only for wall-clock", async () => {
+    const { TechniqueFrontmatterSchema: schema } = createSchemas();
+    const base = bundle.techniques[0];
+    const costs = ["zero", "low", "moderate", "high-unless-fused"];
+    assert.deepEqual(JSON.parse(bundle.staticAssets.manifestJson).taxonomy.step_overhead.map(t => t.id), costs);
+    assert.equal(schema.safeParse({ ...base.meta, step_overhead: "fast" }).success, false);
+    for (const cost of costs) assert.equal(schema.parse({ ...base.meta, step_overhead: cost }).step_overhead, cost);
+    const techniques = ["a-heavy", "b-throughput", "c-light", "d-unknown"].map((id, i) => ({
+      ...base,
+      meta: schema.parse({
+        ...base.meta, id, name: id, step_overhead: [costs[3], costs[2], costs[1], undefined][i],
+        trades_off: i === 1 ? ["systems-throughput"] : [], edges: {},
+      }),
+    }));
+    const store = new MemoryCatalogStore({ ...bundle, techniques, edges: [] });
+    const ranking = (budget_mode?: "balanced" | "wall-clock" | "isoflop") =>
+      store.recommendForSetup({ budget_mode }).stack_check.checked_ids;
+    assert.deepEqual(ranking(), techniques.map(t => t.meta.id));
+    assert.deepEqual(ranking("isoflop"), ranking("balanced"));
+    assert.deepEqual(ranking("wall-clock"), ["c-light", "d-unknown", "a-heavy", "b-throughput"]);
+    assert.equal(store.getTechnique("c-light")?.step_overhead, "low");
+    assert.equal(store.searchTechniques({ step_overhead: "zero" }).total, 0);
+    const app = createApp(store, createBundleAssetProvider(bundle));
+    const call = mcpClient(app);
+    for (const [name, route, key] of [
+      ["search_techniques", "techniques", "items"], ["recommend_for_setup", "recommend", "recommendations"],
+    ]) {
+      const response = await app.request("/api/v1/" + route + "?step_overhead=low");
+      const cards = (await response.json())[key];
+      assert.deepEqual(cards.map(t => t.id), ["c-light"]);
+      const [card] = (await call(name, { compact: true, step_overhead: "low" }))[key];
+      for (const field of ["id", "optimizes", "trades_off", "blast_radius", "step_overhead"]) {
+        assert.deepEqual(card[field], cards[0][field]);
+      }
+      const unknown = (await call(name, { compact: true }))[key].find(t => t.id === "d-unknown");
+      assert.ok(!("step_overhead" in unknown));
+      await call(name, { step_overhead: "fast" }, /Unknown step_overhead/);
+    }
+  });
+
   it("matches every backend against the entire catalog including CUDA inheritance", () => {
     const ampere = "cuda-ampere-ada", hopper = "cuda-hopper-blackwell", cluster = "cuda-multi-node";
     const portable = "hardware-agnostic";
@@ -200,10 +271,15 @@ describe("pretrain-index corpus & engine", () => {
   });
 
   it("ranks aliases, phrases, substrings and relaxed queries identically, including the browser module", async () => {
+    const source = readFileSync("src/search-scoring.ts", "utf8");
+    assert.doesNotMatch(source, /^\s*import\s+(?!type\b)|\b(?:require|import)\s*\(/m);
+    assert.doesNotMatch(bundle.staticAssets.web["search-scoring.js"].content, /\bnode:|^\s*import\b/m);
     const { TechniqueIndex } = await import("../.generated/static/search-scoring.js");
     const extra = JSON.parse(readFileSync(".generated/static/search-text.json", "utf8"));
     const browser = new TechniqueIndex(memStore.searchTechniques({ limit: 1000 }).items, (id: string) => extra[id]);
     for (const [q, first] of [
+      ["muon optimizer short training", "muon-optimizer"],
+      ["untied embeddings head", "embedding-untie-and-sparse-row-updates"],
       ["Muon optimizer small language model pretraining", "muon-optimizer"],
       ["Muon orthogonal momentum optimizer speedrun", "muon-optimizer"],
       ["small scale byte-level language model pretraining efficiency", "byte-latent-and-dynamic-patching"],
@@ -237,7 +313,8 @@ describe("pretrain-index corpus & engine", () => {
     assert.ok(mlx.every(t => t.hardware_backends.includes("apple-mlx")));
     const strict = db.searchTechniques({ q: "muon optimizer apple silicon" });
     const relaxed = db.searchTechniques({ q: "muon optimizer apple silicon absentxyz" });
-    assert.ok(relaxed.total > strict.total);
+    assert.equal(relaxed.total, strict.total, "an unmatched word must not change candidate membership");
+    assert.ok(strict.items.some(t => !t.hardware_backends.includes("apple-mlx")), "partial matches survive");
     assert.equal(relaxed.items[0].id, "muon-optimizer");
     assert.equal(db.searchTechniques({ q: "absentxyz" }).total, 0);
     const muon = db.searchTechniques({ q: "muon" }).items;
@@ -248,6 +325,33 @@ describe("pretrain-index corpus & engine", () => {
       assert.deepEqual(db.searchTechniques(params), memStore.searchTechniques(params));
       assert.deepEqual(browser.searchTechniques(params), db.searchTechniques(params));
     }
+  });
+
+  it("retains strong partial matches, normalizes inflections and keeps quantities in context", () => {
+    const base = bundle.techniques[0];
+    const techniques = ["aurora", "other"].map((id, i) => ({
+      ...base, body: i ? "aurora spectral correction" : "",
+      meta: { ...base.meta, id, name: id, aliases: [] },
+    }));
+    const store = new MemoryCatalogStore({ ...bundle, techniques, edges: [] });
+    assert.deepEqual(store.searchTechniques({ q: "aurora spectral correction" }).items.map(t => t.id), ["aurora", "other"]);
+    for (const [a, b] of [
+      ["untied", "untie"], ["embeddings", "embedding"], ["optimizers", "optimizer"], ["schedules", "schedule"],
+      ["layers", "layer"], ["heads", "head"], ["kernels", "kernel"], ["residuals", "residual"], ["tokens", "token"],
+      ["norms", "norm"], ["weights", "weight"], ["gradients", "gradient"], ["clipped", "clip"], ["fused", "fuse"],
+      ["quantized", "quantize"], ["averaged", "average"], ["averaging", "average"],
+    ]) {
+      const result = db.searchTechniques({ q: a });
+      assert.ok(result.total, a);
+      assert.deepEqual(result, db.searchTechniques({ q: b }), a);
+    }
+    const rotary = db.searchTechniques({ q: "rotary rope embeddings", limit: 2 });
+    assert.ok(rotary.items.some(t => t.id === "rope-and-context-extension"));
+    const q = "small scale byte-level language model fast convergence 12M parameters short budget";
+    const result = db.searchTechniques({ q, limit: 3 });
+    assert.deepEqual(result, memStore.searchTechniques({ q, limit: 3 }));
+    assert.equal(result.items.length, 3);
+    assert.ok(result.items.every(t => t.modalities.includes("text") && !["audio-speech", "diffusion-flow-matching"].includes(t.category)));
   });
 
   it("uses scale phrases as soft preferences and explicit scales as hard constraints", () => {
@@ -335,18 +439,7 @@ describe("pretrain-index corpus & engine", () => {
 
   it("normalizes MCP aliases, explains failed filters and keeps compact results in rank order", async () => {
     for (const app of [createApp(db, createNodeAssetProvider()), createApp(memStore, createBundleAssetProvider(bundle))]) {
-      async function call(name: string, args: Record<string, unknown>, error?: RegExp) {
-        const res = await app.request("/mcp", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-        });
-        const { result } = await res.json() as { result: { isError?: boolean; content: { text: string }[] } };
-        const text = result.content[0].text;
-        assert.equal(Boolean(result.isError), Boolean(error), text.slice(0, 180));
-        if (error) return assert.match(text, error);
-        return JSON.parse(text);
-      }
+      const call = mcpClient(app);
       const search = "search_techniques";
       const recommend = "recommend_for_setup";
       const q = "Muon orthogonal momentum optimizer speedrun";
@@ -370,7 +463,13 @@ describe("pretrain-index corpus & engine", () => {
         assert.ok(JSON.stringify(brief[key]).length < JSON.stringify(full[key]).length);
         if (name === recommend) assert.deepEqual(brief.stack_check, full.stack_check);
         await call(name, { scale: "large", scale_regime: "tiny-speedrun" }, /Conflicting.*scale/);
-        await call(name, { hardware_backend: "RTX 3090" }, /Unknown backend.*cuda-ampere-ada/);
+        const resolved = await call(name, { hardware_backend: "RTX 3090", scale: "tiny" });
+        assert.deepEqual(resolved.applied_filters, { backend: "cuda-ampere-ada", scale: "tiny-speedrun" });
+        assert.deepEqual(resolved.resolved_aliases, { backend: "RTX 3090 -> cuda-ampere-ada", scale: "tiny -> tiny-speedrun" });
+        const duplicate = await call(name, { backend: "cuda-ampere-ada", hardware_backend: "L4" });
+        assert.equal(duplicate.resolved_aliases.backend, "L4 -> cuda-ampere-ada");
+        await call(name, { hardware_backend: "banana-gpu" }, /Unknown backend.*cuda-ampere-ada/);
+        await call(name, { scale: "small" }, /tiny-speedrun \(<500M\), small-mid \(500M-10B\), large \(10B-100B\), frontier \(100B\+\)/);
         await call(name, { scal: "tiny-speedrun" }, /Unrecognized.*scal/);
       }
       await call(search, { q, query: "different" }, /Conflicting.*query/);
@@ -379,6 +478,108 @@ describe("pretrain-index corpus & engine", () => {
       await call(search, { scale_regime: "tinyish" }, /Unknown scale.*tiny-speedrun/);
       await call(recommend, { scale_regime: "tiny-speedrun", hardware: "RTX 3090", params: 12000000, duration_s: 300 },
         /Unrecognized.*hardware.*params.*duration_s/);
+    }
+  });
+
+  it("validates setup scope, stack aliases and hardware resolution on both transports", async () => {
+    const scope = {
+      blast_radius: ["config-only", "local-module", "optimizer-loop"],
+      exclude_blast_radius: "local-module",
+      category: ["optimizers", "schedules-batching"],
+      exclude_categories: ["scaling-laws", "data-curation"],
+      budget_mode: "wall-clock" as const,
+    };
+    const ids = ["muon-optimizer", "fp8-blockwise-training"];
+    for (const app of [createApp(db, createNodeAssetProvider()), createApp(memStore, createBundleAssetProvider(bundle))]) {
+      const call = mcpClient(app);
+      const result = await call("recommend_for_setup", scope);
+      assert.deepEqual(result.applied_filters, scope);
+      assert.deepEqual(result.recommendations, db.recommendForSetup(scope).recommendations);
+      assert.ok(result.recommendations.length > 0);
+      for (const t of result.recommendations) {
+        assert.ok(["config-only", "optimizer-loop"].includes(t.blast_radius));
+        const categories = [t.category, ...t.secondary_categories];
+        assert.ok(categories.some(c => scope.category.includes(c)));
+        assert.ok(categories.every(c => !scope.exclude_categories.includes(c)));
+      }
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(scope)) params.set(key, String(value));
+      params.set("backend", "H100");
+      const rest = await (await app.request("/api/v1/recommend?" + params)).json();
+      const expected = db.recommendForSetup({ ...scope, backend: "cuda-hopper-blackwell" });
+      assert.deepEqual(rest.setup, expected.setup);
+      assert.deepEqual(rest.recommendations, expected.recommendations);
+      assert.equal(rest.resolved_aliases.backend, "H100 -> cuda-hopper-blackwell");
+      const report = await call("check_stack", { techniques: ids, hardware_backend: "L4" });
+      assert.deepEqual(report.aliased_params, { techniques: "ids", hardware_backend: "backend" });
+      assert.deepEqual(report.resolved_aliases, { backend: "L4 -> cuda-ampere-ada" });
+      assert.deepEqual(report.backend_warnings, db.checkStack(ids, "cuda-ampere-ada").backend_warnings);
+      await call("check_stack", { ids, bad: 1 }, /Supported keys are ids, techniques, backend, hardware_backend/);
+      await call("check_stack", { ids, backend: "banana-gpu" }, /Unknown backend/);
+      await call("check_stack", { ids, techniques: ["qk-norm"] }, /Conflicting/);
+      await call("check_stack", {}, /Supply "ids"/);
+      await call("recommend_for_setup", { exclude_categories: ["optimizers", "oops"] }, /Unknown exclude_categories/);
+      await call("recommend_for_setup", { blast_radius: [] }, /at least 1/);
+      for (const route of ["graph/check?ids=qk-norm&backend=banana-gpu", "recommend?scale=small", "techniques?step_overhead=fast"]) {
+        assert.equal((await app.request("/api/v1/" + route)).status, 400);
+      }
+    }
+  });
+
+  it("slices only real level-two headings and recognizes both guide formats", () => {
+    const body = [
+      "Intro", "## Mechanism & Clean-Room Architecture", "~~~python", "## fake", "~~~", "### nested", "code",
+      "## Practitioner Gotchas & Code-vs-Paper Divergences", "details", "## When NOT to Use", "limits",
+    ].join("\r\n");
+    const selected = sliceMarkdownSections(body, ["PSEUDOCODE", "when_not_to_use"]);
+    assert.equal(selected.available_sections.length, 3);
+    assert.match(selected.body, /## fake\n~~~\n### nested/);
+    assert.match(selected.body, /limits/);
+    assert.doesNotMatch(selected.body, /Gotchas|Intro/);
+    assert.match(sliceMarkdownSections(body, ["gotchas"]).body, /details/);
+    assert.equal(sliceMarkdownSections(body, ["absent"]).body, "");
+    const embedded = "## Mechanism and example\n~~~python\nstep()\n~~~";
+    assert.equal(sliceMarkdownSections(embedded, ["pseudocode"]).body, embedded);
+    const separate = embedded + "\n## Minimal Pseudocode\nexample";
+    assert.equal(sliceMarkdownSections(separate, ["pseudocode"]).body, "## Minimal Pseudocode\nexample");
+  });
+
+  it("returns selected compact details, mixed batch results and live fuzzy suggestions", async () => {
+    const id = "muon-optimizer";
+    const sections = ["pseudocode", "knobs", "smoke_test"];
+    for (const app of [createApp(db, createNodeAssetProvider()), createApp(memStore, createBundleAssetProvider(bundle))]) {
+      const call = mcpClient(app);
+      const full = await call("get_technique", { id });
+      const brief = await call("get_technique", { id, compact: true, sections });
+      assert.match(brief.body, /Pseudocode.*Knobs.*Smoke Test/s);
+      assert.doesNotMatch(brief.body, /## Mechanism|## Practitioner Gotchas|## When NOT to Use/);
+      assert.ok(brief.available_sections.some(title => title.includes("Practitioner Gotchas")));
+      assert.ok(brief.observations.length && brief.observations.every(o => o.metric && o.delta && o.source_label && !o.source_url && !o.locator));
+      assert.ok(brief.neighborhood.outgoing.length);
+      for (const edge of [...brief.neighborhood.incoming, ...brief.neighborhood.outgoing]) {
+        assert.deepEqual(Object.keys(edge).sort(), ["id", "rel"]);
+      }
+      assert.deepEqual(brief.used_in_recipes, full.used_in_recipes.map(r => r.id));
+      assert.ok(JSON.stringify(brief).length < JSON.stringify(full).length);
+      const url = "/api/v1/techniques/" + id + "?compact=true&sections=pseudocode,knobs&sections=smoke_test";
+      assert.deepEqual(await (await app.request(url)).json(), brief);
+      const batch = await call("get_techniques_batch", { ids: [id, "muon-optimzer", "qk-norm"], sections });
+      assert.deepEqual(batch.items.map(t => t.id), [id, "qk-norm"]);
+      assert.deepEqual(batch.items[0], brief);
+      assert.equal(batch.not_found[0].id, "muon-optimzer");
+      assert.equal(batch.not_found[0].suggestions.length, 3);
+      assert.equal(batch.not_found[0].suggestions[0], id);
+      assert.deepEqual(await call("get_techniques_batch", { ids: [id], compact: false }), { items: [full], not_found: [] });
+      await call("get_techniques_batch", { ids: [] }, /at least 1/);
+      await call("get_techniques_batch", { ids: Array(9).fill(id) }, /at most 8/);
+      for (const [name, typo, expected] of [
+        ["get_technique", "muon-optimzer", id], ["trace_lineage", "qk-nrom", "qk-norm"],
+        ["get_recipe", "llama-3-stak", "llama-3-stack"], ["get_lab", "deepsek", "deepseek"],
+        ["list_playbooks", "loss-spke-triage", "loss-spike-triage"],
+      ]) await call(name, { id: typo }, new RegExp("Did you mean: .*" + expected));
+      const missing = await app.request("/api/v1/labs/deepsek");
+      assert.equal(missing.status, 404);
+      assert.match((await missing.json()).error, /Did you mean: deepseek/);
     }
   });
 
@@ -709,7 +910,7 @@ describe("pretrain-index corpus & engine", () => {
       });
       assert.equal(listRes.status, 200);
       const listJson = (await listRes.json()) as { result: { tools: Array<{ name: string }> } };
-      assert.equal(listJson.result.tools.length, 14, `${label} expected 14 MCP tools`);
+      assert.equal(listJson.result.tools.length, 15, `${label} expected 15 MCP tools`);
 
       const callRes = await app.request("/mcp", {
         method: "POST",

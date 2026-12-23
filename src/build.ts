@@ -74,6 +74,7 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
         rel_path TEXT NOT NULL,
         metadata TEXT NOT NULL CHECK (json_valid(metadata)),
         body TEXT NOT NULL,
+        step_overhead TEXT GENERATED ALWAYS AS (json_extract(metadata, '$.step_overhead')) VIRTUAL,
         hardware_backends TEXT GENERATED ALWAYS AS (json_extract(metadata, '$.hardware_backends')) VIRTUAL
       );
       CREATE INDEX idx_tech_category ON techniques(category);
@@ -340,6 +341,7 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
           scaling_verdict: m.scaling_verdict,
           evidence_tier: m.evidence_tier,
           blast_radius: m.blast_radius ?? null,
+          step_overhead: m.step_overhead,
           symptoms_addressed: m.symptoms_addressed,
           edges: m.edges,
           observation_count: m.observations.length,
@@ -502,14 +504,14 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
 
 ## Fast Agent Endpoints
 - [Agent Playbook](/AGENTS.md): Full instructions for querying, hill-climbing, innovating, and contributing.
-- [MCP Streamable HTTP](/mcp): Model Context Protocol endpoint (14 read-only tools + 3 resources; also available locally via \`npm run mcp\`).
+- [MCP Streamable HTTP](/mcp): Model Context Protocol endpoint (15 read-only tools + 3 resources; also available locally via \`npm run mcp\`).
 - [Scalar OpenAPI 3.1 Docs](/docs/): Interactive API reference.
 - [Manifest JSON](/api/v1/manifest.json): Full taxonomy, enums, and live corpus counts.
 - [Compact Index JSONL](/api/v1/index.jsonl): 1-line-per-technique bulk stream for fast scanning.
 - [Lite-Graph JSON](/api/v1/graph.json): Full typed adjacency list (requires, synergizes_with, conflicts_with, evolved_from).
 - [Search API](/api/v1/techniques): Ranked alias search + multi-facet filter (backend, category, modality, scale, axis, tier, symptom).
 - [Frontier Labs & Hardware Fleets](/api/v1/labs): Lab-by-lab pre-training dossiers, accelerator topologies, interconnects, and signature techniques.
-- [Recommend a stack](/api/v1/recommend): Filter by scale, backend, modality, axis and symptom.
+- [Recommend a stack](/api/v1/recommend): Filter by scale, backend, modality, axis, symptom, category, blast_radius and step_overhead. Use budget_mode=wall-clock to favor lower step costs.
 - [Stack Conflict Check](/api/v1/graph/check): Check proposed technique combinations for conflicts & missing prerequisites.
 - [Symptom Diagnosis](/api/v1/diagnose/loss-spike): Ranked interventions & playbooks for live training failures.
 - [Recipe Diff](/api/v1/recipes): Compare composed training stacks across eras and scales.

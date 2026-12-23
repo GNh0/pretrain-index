@@ -23,6 +23,7 @@ scale_regimes:
   - frontier
 scaling_verdict: regime-dependent
 trades_off: []
+step_overhead: moderate
 blast_radius: local-module
 symptoms_addressed:
   - slow-convergence

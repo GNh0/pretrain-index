@@ -20,6 +20,7 @@ scale_regimes:
   - small-mid
 scaling_verdict: untested-at-scale
 trades_off: []
+step_overhead: moderate
 blast_radius: local-module
 symptoms_addressed:
   - slow-convergence

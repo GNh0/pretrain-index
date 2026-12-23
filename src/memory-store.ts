@@ -1,14 +1,14 @@
 import { TechniqueIndex, toCard } from "./search-scoring.ts";
-import type { SetupParams } from "./store.ts";
 import type {
   LabDocFrontmatter,
   LabFrontmatter,
   OpenProblemFrontmatter,
   PlaybookFrontmatter,
   RecipeFrontmatter,
+  Taxonomy,
   TechniqueFrontmatter,
 } from "./schema.ts";
-import type { CatalogStore, SearchParams, StaticAssetProvider } from "./store.ts";
+import type { CatalogStore, Collection, SetupParams, SearchParams, StaticAssetProvider } from "./store.ts";
 
 export interface WorkerBundle {
   techniques: Array<{
@@ -43,6 +43,7 @@ export interface WorkerBundle {
 }
 
 export class MemoryCatalogStore implements CatalogStore {
+  readonly taxonomy: Taxonomy;
   private techniques: TechniqueIndex;
   private techMap: Map<string, WorkerBundle["techniques"][number]>;
   private edgesBySrc: Map<string, Array<{ rel: string; dst: string }>>;
@@ -59,6 +60,7 @@ export class MemoryCatalogStore implements CatalogStore {
   private sources: WorkerBundle["sources"];
 
   constructor(bundle: WorkerBundle) {
+    this.taxonomy = JSON.parse(bundle.staticAssets.manifestJson).taxonomy;
     this.techMap = new Map(bundle.techniques.map(t => [t.meta.id, t]));
     this.techniques = new TechniqueIndex(bundle.techniques.map(t => toCard(t.meta)), id => {
       const t = this.techMap.get(id)!;
@@ -113,6 +115,11 @@ export class MemoryCatalogStore implements CatalogStore {
       );
     }
     this.sources = bundle.sources;
+  }
+
+  listIds(collection: Collection) {
+    const maps = { techniques: this.techMap, recipes: this.recipeMap, labs: this.labMap, playbooks: this.playbookMap };
+    return [...maps[collection].keys()];
   }
 
   searchTechniques(params: SearchParams) {

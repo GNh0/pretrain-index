@@ -2,7 +2,10 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Scalar } from "@scalar/hono-api-reference";
 import { cors } from "hono/cors";
 import { handleMcpHttpRequest } from "./mcp-server.ts";
-import type { CatalogStore, StaticAssetProvider } from "./store.ts";
+import { HTTPException } from "hono/http-exception";
+import { FilterError, normalizeFilters, parseList, parseSelection } from "./filters.ts";
+import { notFound, techniqueView } from "./retrieval.ts";
+import { budgetModes, type CatalogStore, type StaticAssetProvider } from "./store.ts";
 
 const AnyObjectSchema = z.record(z.string(), z.any());
 const ErrorSchema = z.object({ error: z.string() });
@@ -56,7 +59,20 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
   });
 
   // --- OpenAPI Routes ---
-  const backend = z.string().optional().openapi({ description: "Hardware backend ID from the manifest", example: "apple-mlx" });
+  function filters(input: Parameters<typeof normalizeFilters>[0]) {
+    try {
+      return normalizeFilters(input, db.taxonomy);
+    } catch (error) {
+      if (!(error instanceof FilterError)) throw error;
+      throw new HTTPException(400, { res: Response.json({ error: error.message }, { status: 400 }) });
+    }
+  }
+  const backend = z.string().optional().openapi({ description: "Hardware backend ID or accelerator name", example: "H100" });
+  const step_overhead = z.string().optional().openapi({ description: "Per-step cost from the manifest", example: "low" });
+  const list = z.union([z.string(), z.array(z.string()).min(1)]).openapi({ description: "Comma-separated or repeated values" });
+  const selection = list.transform(parseSelection).optional();
+  const invalidFilters = { description: "Invalid filters", content: { "application/json": { schema: ErrorSchema } } };
+
   const searchRoute = createRoute({
     method: "get",
     path: "/api/v1/techniques",
@@ -68,6 +84,7 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
       query: z.object({
         q: z.string().optional().openapi({ description: "Full-text search query", example: "logit explosion" }),
         backend,
+        step_overhead,
         category: z.string().optional().openapi({ example: "attention-mechanisms" }),
         modality: z.string().optional().openapi({ example: "text" }),
         scale: z.string().optional().openapi({ description: "Scale regime id", example: "frontier" }),
@@ -84,11 +101,13 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
       }),
     },
     responses: {
+      400: invalidFilters,
       200: {
         description: "Matching technique cards",
         content: {
           "application/json": {
             schema: z.object({
+              resolved_aliases: z.record(z.string()).optional(),
               total: z.number().int(),
               items: z.array(AnyObjectSchema),
             }),
@@ -99,9 +118,8 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
   });
 
   app.openapi(searchRoute, (c) => {
-    const query = c.req.valid("query");
-    const result = db.searchTechniques(query);
-    return c.json(result, 200);
+    const { applied_filters, ...info } = filters(c.req.valid("query"));
+    return c.json({ ...db.searchTechniques(applied_filters), ...info }, 200);
   });
 
   const recommendRoute = createRoute({
@@ -112,6 +130,12 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
     request: {
       query: z.object({
         backend,
+        step_overhead,
+        blast_radius: selection,
+        exclude_blast_radius: selection,
+        category: selection,
+        exclude_categories: selection,
+        budget_mode: z.enum(budgetModes).optional().openapi({ description: "Defaults to balanced. Wall-clock penalizes throughput costs." }),
         scale: z.string().optional(),
         modality: z.string().optional(),
         axis: z.string().optional(),
@@ -120,23 +144,33 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
       }),
     },
     responses: {
+      400: invalidFilters,
       200: {
         description: "Setup, ranked recommendations, stack check and skipped conflicts",
         content: { "application/json": { schema: AnyObjectSchema } },
       },
     },
   });
-  app.openapi(recommendRoute, c => c.json(db.recommendForSetup(c.req.valid("query")), 200));
+  app.openapi(recommendRoute, c => {
+    const { applied_filters, ...info } = filters(c.req.valid("query"));
+    return c.json({ ...db.recommendForSetup(applied_filters), ...info }, 200);
+  });
 
   const getTechRoute = createRoute({
     method: "get",
     path: "/api/v1/techniques/{id}",
     tags: ["Techniques"],
-    summary: "Get full technique spec + 1-hop lite-graph neighborhood",
+    summary: "Get a technique specification or selected Markdown sections",
     request: {
+      query: z.object({
+        compact: z.enum(["true", "false"]).optional(),
+        sections: list.transform(parseList).pipe(z.array(z.string().min(1))).optional()
+          .openapi({ example: "pseudocode,knobs,smoke_test" }),
+      }),
       params: z.object({ id: z.string().openapi({ example: "qk-norm" }) }),
     },
     responses: {
+      400: invalidFilters,
       200: {
         description: "Full technique metadata, Markdown body, bidirectional 1-hop edges, and recipes",
         content: { "application/json": { schema: AnyObjectSchema } },
@@ -151,8 +185,9 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
   app.openapi(getTechRoute, (c) => {
     const { id } = c.req.valid("param");
     const item = db.getTechnique(id);
-    if (!item) return c.json({ error: `technique "${id}" not found` }, 404);
-    return c.json(item, 200);
+    if (!item) return c.json({ error: notFound(db, "techniques", id) }, 404);
+    const { compact, sections } = c.req.valid("query");
+    return c.json(techniqueView(item, { compact: compact === "true", sections }), 200);
   });
 
   const checkStackRoute = createRoute({
@@ -170,6 +205,7 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
       }),
     },
     responses: {
+      400: invalidFilters,
       200: {
         description: "Stack compatibility report",
         content: { "application/json": { schema: AnyObjectSchema } },
@@ -179,11 +215,12 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
 
   app.openapi(checkStackRoute, (c) => {
     const { ids, backend } = c.req.valid("query");
-    const list = ids
+    const selected = ids
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    return c.json(db.checkStack(list, backend), 200);
+    const { applied_filters, ...info } = filters({ backend });
+    return c.json({ ...db.checkStack(selected, applied_filters.backend), ...info }, 200);
   });
 
   const lineageRoute = createRoute({
@@ -209,7 +246,7 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
   app.openapi(lineageRoute, (c) => {
     const { id } = c.req.valid("param");
     const lineage = db.traceLineage(id);
-    if (!lineage) return c.json({ error: `technique "${id}" not found` }, 404);
+    if (!lineage) return c.json({ error: notFound(db, "techniques", id) }, 404);
     return c.json(lineage, 200);
   });
 
@@ -223,6 +260,7 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
       query: z.object({ scale: z.string().optional().openapi({ example: "large" }) }),
     },
     responses: {
+      400: invalidFilters,
       200: {
         description: "Ranked interventions and playbooks",
         content: { "application/json": { schema: AnyObjectSchema } },
@@ -232,8 +270,8 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
 
   app.openapi(diagnoseRoute, (c) => {
     const { symptom } = c.req.valid("param");
-    const { scale } = c.req.valid("query");
-    return c.json(db.diagnoseSymptom(symptom, scale), 200);
+    const { applied_filters, ...info } = filters(c.req.valid("query"));
+    return c.json({ ...db.diagnoseSymptom(symptom, applied_filters.scale), ...info }, 200);
   });
 
   const listRecipesRoute = createRoute({
@@ -306,7 +344,7 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
   app.openapi(getRecipeRoute, (c) => {
     const { id } = c.req.valid("param");
     const item = db.getRecipe(id);
-    if (!item) return c.json({ error: `recipe "${id}" not found` }, 404);
+    if (!item) return c.json({ error: notFound(db, "recipes", id) }, 404);
     return c.json(item, 200);
   });
 
@@ -388,7 +426,7 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
   app.openapi(getLabRoute, (c) => {
     const { id } = c.req.valid("param");
     const lab = db.getLab(id);
-    if (!lab) return c.json({ error: `lab "${id}" not found` }, 404);
+    if (!lab) return c.json({ error: notFound(db, "labs", id) }, 404);
     return c.json(lab, 200);
   });
 
@@ -418,7 +456,7 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
     openapi: "3.1.0",
     info: {
       title: "pretrain-index API",
-      version: "0.6.1",
+      version: "0.7.0",
       description:
         "Read-only ranked full-text + lite-graph API and stateless Streamable HTTP MCP server (/mcp) for foundation model pre-training techniques across all eras, scales, and modalities.",
     },

@@ -19,6 +19,7 @@ scale_regimes:
   - large
 scaling_verdict: regime-dependent
 trades_off: []
+step_overhead: moderate
 blast_radius: optimizer-loop
 symptoms_addressed:
   - hp-transfer-failure

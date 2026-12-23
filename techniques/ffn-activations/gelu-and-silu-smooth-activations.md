@@ -24,6 +24,7 @@ scale_regimes:
 scaling_verdict: regime-dependent
 trades_off:
   - compute-efficiency
+step_overhead: low
 blast_radius: local-module
 symptoms_addressed:
   - slow-convergence

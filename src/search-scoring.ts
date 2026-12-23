@@ -18,10 +18,13 @@ const aliasGroups = [
   ["moe", "mixture of experts", "router"],
   ["mlx", "apple mlx", "apple silicon"],
   ["fa2", "fa3", "fa4", "flashattention", "flash attention", "flashattention 2", "flashattention 3", "flashattention 4"],
-  ["ema", "exponential moving average", "checkpoint averaging"],
+  ["swa", "ema", "exponential moving average", "checkpoint averaging", "weight averaging"],
+  ["ademamix", "dual ema", "slow momentum"],
+  ["d2z", "linear decay", "straight to zero", "decay to zero"],
+  ["untied", "untie", "weight tying", "tied embeddings", "output head"],
   ["muon", "normuon", "newton schulz", "meqmuon"],
   ["mup", "μp", "maximal update parametrization", "completep"],
-  ["rope", "rotary position", "yarn"],
+  ["rope", "rotary", "rotary position", "rotary embedding", "yarn"],
   ["swiglu", "geglu", "glu"],
   ["z loss", "zloss", "router z loss", "logit"],
   ["fsdp", "zero", "fully sharded"],
@@ -45,13 +48,31 @@ const scaleHints = new Map([
   ["large scale", "large"], ["frontier scale", "frontier"],
 ]);
 const genericTerms = new Set([
-  "model", "models", "language model", "language models", "pretraining", "training",
-  "efficiency", "method", "methods", "how", "to", "train", "a", "the", "for", "with", "in", "of", "on",
+  "model", "language model", "pretraining", "training", "efficiency", "method",
+  "how", "to", "train", "a", "the", "for", "with", "in", "of", "on",
+  "optimizer", "schedule", "short", "fast", "slow", "convergence", "budget", "small", "tiny",
+  "large", "scale", "parameter", "param", "second", "minute", "transformer", "network", "neural",
+  "better", "improve", "best", "using", "use", "setup", "recipe", "stack", "run", "runs",
 ]);
-const aliases = new Map(aliasGroups.flatMap(group => group.map(term => [term, group] as const)));
+
+// Normalize the same vocabulary in queries, alias phrases and indexed fields.
+// Avoid broad -ed/-ing stripping (e.g. gated, training) and short acronym stems.
+const inflections = new Map([
+  ["untied", "untie"], ["untying", "untie"], ["clipped", "clip"], ["clipping", "clip"],
+  ["fused", "fuse"], ["quantized", "quantize"], ["averaged", "average"], ["averaging", "average"],
+]);
+function normalize(text: string) {
+  return tokenize(text).replace(/\b[a-z]{5,}\b/g, word => inflections.get(word)
+    ?? (word.endsWith("s") && !/(ss|is|us|as)$/.test(word) ? word.slice(0, -1) : word));
+}
+
+const aliases = new Map(aliasGroups.flatMap(group => {
+  const terms = [...new Set(group.map(normalize))];
+  return terms.map(term => [term, terms] as const);
+}));
 const longest = Math.max(...Array.from(aliases.keys(), term => term.split(" ").length));
 
-function normalize(text: string) {
+function tokenize(text: string) {
   return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
@@ -64,7 +85,8 @@ function concepts(query: string) {
     let end = Math.min(parts.length, i + longest);
     while (end > i + 1) {
       const phrase = parts.slice(i, end).join(" ");
-      if (aliases.has(phrase) || scaleHints.has(phrase)) break;
+      // Keep quantities bound to their units, e.g. parameter counts vs hours of audio.
+      if (aliases.has(phrase) || scaleHints.has(phrase) || /^\d+[kmbt]? (parameter|param|second|minute|hour|token)$/.test(phrase)) break;
       end--;
     }
     result.add(parts.slice(i, end).join(" "));
@@ -73,9 +95,34 @@ function concepts(query: string) {
   return [...result].map(term => [term, ...(aliases.get(term) ?? []).filter(a => a !== term)]);
 }
 
+const backendNames = {
+  "cuda-ampere-ada": ["l4", "t4", "a10", "a10g", "a40", "a100", "3090", "rtx3090", "rtx 3090",
+    "4090", "rtx4090", "rtx 4090", "ada", "ampere", "cuda-ada", "cuda-ampere", "cuda"],
+  "cuda-hopper-blackwell": ["h100", "h200", "h800", "b100", "b200", "b300", "gb200", "gb300",
+    "hopper", "blackwell", "cuda-hopper", "cuda-blackwell"],
+  "cuda-multi-node": ["infiniband", "rocev2", "nvl72", "multi-node", "multinode", "cluster"],
+  "apple-mlx": ["m1", "m2", "m3", "m4", "apple-silicon", "apple silicon", "mlx", "metal"],
+  tpu: ["tpu-v4", "tpu-v5", "tpu-v5p", "tpu-v6e", "v5p", "v6e", "ironwood", "xla", "pallas"],
+  "amd-rocm": ["mi250x", "mi300x", "mi355x", "rocm", "amd"],
+  "aws-trainium": ["trn1", "trn2", "trn3", "trainium", "neuron"],
+  "hardware-agnostic": ["cpu", "portable", "agnostic", "any"],
+};
+const backendIds = new Map(Object.entries(backendNames).flatMap(([id, names]) =>
+  [id, ...names].map(name => [name, id] as const)));
+
+export function resolveHardwareBackend(raw?: string): { id: string; resolvedFrom?: string } | null {
+  const name = raw?.trim();
+  if (!name) return null;
+  const key = name.toLowerCase();
+  const id = backendIds.get(key);
+  return id ? { id, ...(key !== id && { resolvedFrom: name }) } : null;
+}
+
 export function supportsBackend(tags: string[], backend?: string) {
-  const requested = backend?.toLowerCase();
-  return !requested || tags.includes("hardware-agnostic") || tags.includes(requested)
+  if (!backend) return true;
+  const requested = resolveHardwareBackend(backend)?.id;
+  if (!requested) return false;
+  return tags.includes("hardware-agnostic") || tags.includes(requested)
     || (requested === "cuda-multi-node" && tags.includes("cuda-hopper-blackwell"))
     || (["cuda-hopper-blackwell", "cuda-multi-node"].includes(requested) && tags.includes("cuda-ampere-ada"));
 }
@@ -85,6 +132,7 @@ export function toCard(m: TechniqueFrontmatter): TechniqueCard {
     id: m.id, name: m.name, category: m.category, era: m.era, summary: m.summary,
     evidence_tier: m.evidence_tier, scaling_verdict: m.scaling_verdict,
     blast_radius: m.blast_radius ?? "unspecified", modalities: m.modalities,
+    ...(m.step_overhead && { step_overhead: m.step_overhead }),
     secondary_categories: m.secondary_categories, hardware_backends: m.hardware_backends,
     optimizes: m.optimizes, trades_off: m.trades_off, scale_regimes: m.scale_regimes,
     symptoms_addressed: m.symptoms_addressed, observation_count: m.observations.length, edges: m.edges,
@@ -134,6 +182,10 @@ function conceptScore(text: string[], terms: string[]) {
   return best;
 }
 
+function selections(value?: string | string[]) {
+  return (Array.isArray(value) ? value : value ? [value] : []).map(id => id.toLowerCase());
+}
+
 function tier(t: TechniqueCard) { return Number(t.evidence_tier[1]); }
 function scales(t: TechniqueCard) { return Number(t.scaling_verdict === "scales-up"); }
 function compareNames(a: TechniqueCard, b: TechniqueCard) {
@@ -155,19 +207,26 @@ export class TechniqueIndex {
     this.extra = extra;
   }
 
-  private filter(p: SearchParams) {
-    const category = p.category?.toLowerCase();
+  private filter(p: SearchParams & SetupParams) {
+    const categories = selections(p.category);
+    const excluded = selections(p.exclude_categories);
+    const scopes = selections(p.blast_radius);
+    const excludedScopes = selections(p.exclude_blast_radius);
+    const hasCategory = (t: TechniqueCard, id: string) => t.category === id || t.secondary_categories.includes(id);
     const modality = p.modality?.toLowerCase();
     return this.cards.filter(t =>
       supportsBackend(t.hardware_backends, p.backend)
-      && (!category || t.category === category || t.secondary_categories.includes(category))
+      && (!categories.length || categories.some(id => hasCategory(t, id)))
+      && !excluded.some(id => hasCategory(t, id))
       && (!modality || t.modalities.includes(modality) || t.modalities.includes("modality-agnostic"))
       && (!p.scale || t.scale_regimes.includes(p.scale.toLowerCase()))
       && (!p.axis || t.optimizes.includes(p.axis.toLowerCase()))
       && (!p.symptom || t.symptoms_addressed.includes(p.symptom.toLowerCase()))
       && (!p.tier || t.evidence_tier === p.tier)
       && (!p.verdict || t.scaling_verdict === p.verdict)
-      && (!p.blast_radius || t.blast_radius === p.blast_radius)
+      && (!scopes.length || scopes.includes(t.blast_radius))
+      && !excludedScopes.includes(t.blast_radius)
+      && (!p.step_overhead || t.step_overhead === p.step_overhead.toLowerCase())
       && (!Number.isFinite(p.era_min) || t.era >= p.era_min!)
       && (!Number.isFinite(p.era_max) || t.era <= p.era_max!));
   }
@@ -180,14 +239,13 @@ export class TechniqueIndex {
     const generalLM = !params.modality && !specific.length && terms.some(([term]) => term.startsWith("language model"));
     // Keep literal searches intact. In longer prompts, context words must not
     // exclude a strong match or outvote a rare phrase in a title.
-    const groups = specific.length && (hint || terms.length >= 3) ? specific : terms;
+    const groups = specific.length ? specific : terms;
     const candidates = this.filter(params);
     const scores = new Map<string, number>();
     let items = candidates;
     if (groups.length) {
-      const exactId = normalize(query);
-      const full: TechniqueCard[] = [];
-      const partial: TechniqueCard[] = [];
+      const exactId = tokenize(query);
+      items = [];
       const frequency = groups.map(() => 0);
       const matches = candidates.map(t => {
         let entry = this.text.get(t.id);
@@ -199,22 +257,29 @@ export class TechniqueIndex {
         const hits = groups.map((group, i) => {
           const hit = conceptScore(text, group) + (names.includes(group[0]) ? 45 : 0);
           if (hit) frequency[i]++;
-          return hit;
+          const primary = group.some(term => {
+            const needle = " " + term + " ";
+            return text[0].includes(needle) || text[1].includes(needle) || names.includes(term);
+          });
+          return { hit, primary };
         });
         return { t, hits };
       });
       // BM25 inverse document frequency within the selected facets.
       const idf = frequency.map(n => Math.log(1 + (candidates.length - n + 0.5) / (n + 0.5)));
       for (const { t, hits } of matches) {
-        const matched = hits.filter(Boolean).length;
+        const matched = hits.filter(h => h.hit > 0).length;
         if (!matched) continue;
-        const score = hits.reduce((sum, hit, i) => sum + hit * idf[i], 0);
+        const coverage = matched / groups.length;
+        // Reward rare identity matches more than related terms in prose.
+        const score = hits.reduce((sum, { hit, primary }, i) =>
+          sum + (hit + (primary ? 12 * idf[i] : 0)) * idf[i], 0);
         const scaleBoost = !params.scale && hint && t.scale_regimes.includes(hint) ? 1.25 : 1;
         const domainBoost = generalLM && !t.modalities.includes("text") && !t.modalities.includes("modality-agnostic") ? 0.5 : 1;
-        scores.set(t.id, normalize(t.id) === exactId ? Number.MAX_SAFE_INTEGER : score * scaleBoost * domainBoost * matched / groups.length);
-        (matched === groups.length ? full : partial).push(t);
+        scores.set(t.id, tokenize(t.id) === exactId ? Number.MAX_SAFE_INTEGER
+          : score * scaleBoost * domainBoost * (0.35 + 0.65 * coverage ** 2));
+        items.push(t);
       }
-      items = full.length ? full : partial;
     }
     items.sort((a, b) => {
       switch (params.sort) {
@@ -235,12 +300,15 @@ export class TechniqueIndex {
 
   recommendForSetup(params: SetupParams): ReturnType<CatalogStore["recommendForSetup"]> {
     const limit = Math.min(25, Math.max(1, integer(params.limit, 10)));
-    const setup = { ...params, limit };
+    const setup = { ...params, limit, budget_mode: params.budget_mode ?? "balanced" };
     const scale = params.scale?.toLowerCase();
     const rank = (t: TechniqueCard) => {
       const mismatch = ((scale === "large" || scale === "frontier") && t.scaling_verdict === "small-scale-only")
         || (scale === "tiny-speedrun" && t.scaling_verdict === "large-scale-only");
-      return tier(t) * 2 + (mismatch ? 10 : 0) - scales(t);
+      // One evidence tier of penalty, applied once even when both signals agree.
+      const costly = t.trades_off.includes("systems-throughput") || t.step_overhead === "high-unless-fused";
+      const penalty = setup.budget_mode === "wall-clock" && costly ? 2 : 0;
+      return tier(t) * 2 + (mismatch ? 10 : 0) - scales(t) + penalty;
     };
     const candidates = this.filter(setup).sort((a, b) =>
       rank(a) - rank(b) || b.observation_count - a.observation_count || compareNames(a, b));

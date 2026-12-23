@@ -20,6 +20,7 @@ scale_regimes:
   - large
 scaling_verdict: regime-dependent
 trades_off: []
+step_overhead: low
 blast_radius: local-module
 symptoms_addressed:
   - loss-spike

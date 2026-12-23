@@ -1,7 +1,7 @@
 # Canonical Taxonomy for pretrain-index
 # Single source of truth used by validator, SQLite/graph compiler, API, and UI.
 
-version: "0.6.1"
+version: "0.7.0"
 
 pillars:
   - id: data
@@ -286,6 +286,20 @@ blast_radius:
   - id: data-pipeline
     label: Data Pipeline
     description: Requires re-tokenizing, re-filtering, re-packing, or rebuilding the data loader.
+
+step_overhead:
+  - id: zero
+    label: Zero
+    description: Schedule, learning rate, initialization or configuration change with no extra per-step compute or kernel launches.
+  - id: low
+    label: Low
+    description: Lightweight elementwise, normalization or activation changes with under 5% step time overhead in standard PyTorch.
+  - id: moderate
+    label: Moderate
+    description: Noticeable per-step runtime or state overhead, typically 5–20% unless fused or compiled.
+  - id: high-unless-fused
+    label: High unless fused
+    description: Matrix, communication or custom operations adding over 20% to step time on small or medium shapes in eager PyTorch without fusion.
 
 edge_relations:
   - id: requires

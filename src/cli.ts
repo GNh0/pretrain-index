@@ -5,12 +5,20 @@ import { parseArgs } from "node:util";
 import { buildCatalog, DB_PATH, STATIC_DIR } from "./build.ts";
 import { CatalogDB } from "./db.ts";
 import { validateCorpus } from "./parser.ts";
+import { FilterError, normalizeFilters, parseSelection } from "./filters.ts";
+import { notFound } from "./retrieval.ts";
+import { budgetModes } from "./store.ts";
 
 const CLI_OPTIONS = {
   help: { type: "boolean", short: "h", default: false },
   json: { type: "boolean", default: false },
   backend: { type: "string" },
-  category: { type: "string" },
+  category: { type: "string", multiple: true },
+  "exclude-categories": { type: "string", multiple: true },
+  "blast-radius": { type: "string", multiple: true },
+  "exclude-blast-radius": { type: "string", multiple: true },
+  "step-overhead": { type: "string" },
+  "budget-mode": { type: "string" },
   modality: { type: "string" },
   scale: { type: "string" },
   axis: { type: "string" },
@@ -56,10 +64,14 @@ function printHelp() {
 
 Usage:
   pretrain-index search [query] [--backend B] [--category C] [--modality M] [--scale S] [--axis A] [--tier T] [--symptom Y] [--json]
+    [--blast-radius ID] [--step-overhead ID]
   pretrain-index get <id> [--json]
   pretrain-index diagnose <symptom> [--scale S] [--json]
   pretrain-index check-stack <id1> [id2 ...] [--backend B] [--json]
   pretrain-index recommend [--scale S] [--backend B] [--modality M] [--axis A] [--symptom Y] [--limit N] [--json]
+    [--category IDs] [--exclude-categories IDs] [--blast-radius IDs] [--exclude-blast-radius IDs]
+    [--step-overhead ID] [--budget-mode balanced|wall-clock|isoflop]
+    Use commas or repeat a flag for multiple IDs. Backends accept IDs or accelerator names.
   pretrain-index lineage <id> [--json]
   pretrain-index diff-recipes <recipe-a> <recipe-b> [--json]
   pretrain-index labs [query] [--accelerator A] [--openness O] [--json]
@@ -99,28 +111,39 @@ if (cmd === "manifest") {
 
 const db = new CatalogDB(DB_PATH);
 try {
-  const setup = {
+  const rawBudget = flags["budget-mode"];
+  const budget_mode = budgetModes.find(mode => mode === rawBudget);
+  if (rawBudget !== undefined && !budget_mode) {
+    throw new FilterError(`Invalid --budget-mode "${rawBudget}". Choose one of ${budgetModes.join(", ")}.`);
+  }
+  const { applied_filters: setup, ...info } = normalizeFilters({
     backend: flags.backend,
+    category: flags.category && parseSelection(flags.category),
+    blast_radius: flags["blast-radius"] && parseSelection(flags["blast-radius"]),
+    step_overhead: flags["step-overhead"],
+    ...(cmd === "search" && { tier: flags.tier, verdict: flags.verdict }),
+    ...(cmd === "recommend" && {
+      budget_mode,
+      exclude_blast_radius: flags["exclude-blast-radius"] && parseSelection(flags["exclude-blast-radius"]),
+      exclude_categories: flags["exclude-categories"] && parseSelection(flags["exclude-categories"]),
+    }),
     modality: flags.modality,
     scale: flags.scale,
     axis: flags.axis,
     symptom: flags.symptom,
     limit: parseIntegerFlag("limit", flags.limit, 1),
-  };
+  }, db.taxonomy);
   if (cmd === "recommend") {
-    console.log(JSON.stringify(db.recommendForSetup(setup), null, 2));
+    console.log(JSON.stringify({ ...db.recommendForSetup(setup), ...info }, null, 2));
   } else if (cmd === "search") {
     const q = positionals.join(" ").trim() || undefined;
     const res = db.searchTechniques({
       q,
-      category: flags.category,
       ...setup,
       offset: parseIntegerFlag("offset", flags.offset, 0) ?? 0,
-      tier: flags.tier,
-      verdict: flags.verdict,
     });
     if (asJson) {
-      console.log(JSON.stringify(res, null, 2));
+      console.log(JSON.stringify({ ...res, ...info }, null, 2));
     } else {
       console.log(`Found ${res.total} technique(s):\n`);
       for (const t of res.items) {
@@ -137,7 +160,7 @@ try {
     }
     const item = db.getTechnique(id);
     if (!item) {
-      console.error(`Technique "${id}" not found.`);
+      console.error(notFound(db, "techniques", id));
       process.exit(1);
     }
     if (asJson) {
@@ -162,9 +185,9 @@ try {
       console.error("Missing symptom id (e.g. loss-spike)");
       process.exit(1);
     }
-    const res = db.diagnoseSymptom(symptom, flags.scale);
+    const res = db.diagnoseSymptom(symptom, setup.scale);
     if (asJson) {
-      console.log(JSON.stringify(res, null, 2));
+      console.log(JSON.stringify({ ...res, ...info }, null, 2));
     } else {
       console.log(`Symptom: ${res.symptom} (scale: ${res.scale})`);
       console.log(`\nPlaybooks (${res.playbooks.length}):`);
@@ -177,7 +200,7 @@ try {
   } else if (cmd === "check-stack") {
     const ids = positionals.flatMap((a) => a.split(",")).filter(Boolean);
     const res = db.checkStack(ids, setup.backend);
-    console.log(JSON.stringify(res, null, 2));
+    console.log(JSON.stringify({ ...res, ...info }, null, 2));
   } else if (cmd === "lineage") {
     const id = positionals[0];
     if (!id) {
@@ -186,7 +209,7 @@ try {
     }
     const res = db.traceLineage(id);
     if (!res) {
-      console.error(`Technique "${id}" not found.`);
+      console.error(notFound(db, "techniques", id));
       process.exit(1);
     }
     console.log(JSON.stringify(res, null, 2));
@@ -222,7 +245,7 @@ try {
     }
     const lab = db.getLab(id);
     if (!lab) {
-      console.error(`Lab "${id}" not found.`);
+      console.error(notFound(db, "labs", id));
       process.exit(1);
     }
     if (asJson) {
@@ -242,6 +265,10 @@ try {
     printHelp();
     process.exit(1);
   }
+} catch (error) {
+  if (!(error instanceof FilterError)) throw error;
+  console.error(error.message);
+  process.exitCode = 1;
 } finally {
   db.close();
 }

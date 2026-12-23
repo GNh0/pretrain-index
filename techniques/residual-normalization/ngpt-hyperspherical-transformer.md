@@ -22,6 +22,7 @@ scale_regimes:
 scaling_verdict: untested-at-scale
 trades_off:
   - systems-throughput
+step_overhead: moderate
 blast_radius: optimizer-loop
 symptoms_addressed:
   - slow-convergence

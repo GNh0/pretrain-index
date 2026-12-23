@@ -6,10 +6,7 @@ modalities:
   - modality-agnostic
 era: 2024
 summary: "Replaces fixed-horizon cosine decay with a linear warmup, an open-ended constant peak-LR stable phase, and a short final cooldown/annealing decay phase (10-20% of tokens), enabling continual extension and rapid data-mix ablation."
-optimizes:
-  - sample-efficiency
-  - compute-efficiency
-  - downstream-inference
+optimizes: [sample-efficiency, compute-efficiency]
 evidence_tier: T1_replicated_ablation
 aliases:
   - WSD
@@ -22,6 +19,7 @@ scale_regimes:
   - frontier
 scaling_verdict: scales-up
 trades_off: []
+step_overhead: zero
 blast_radius: config-only
 symptoms_addressed:
   - late-stage-plateau
@@ -70,33 +68,39 @@ sources:
 
 ## Mechanism
 
-Cosine decay hard-codes the total token horizon `T` before training begins: stopping early leaves you under-decayed, and training longer wastes compute at near-zero LR. WSD decouples training duration from decay by holding LR constant (`lr_max`) after warmup and reserving the final 10–20% of steps for a linear or `1 - sqrt(t)` cooldown to `0` (or `0.01 * lr_max`). Crucially, because the stable checkpoint is horizon-free, teams can fork multiple cheap annealing runs to test high-quality data mixes or extend training indefinitely.
+Warm up to a peak, hold it while the training horizon is open, then branch from a saved stable checkpoint for cooldown. The example uses a square-root curve that drops faster early in cooldown than a linear tail.
 
 ## Minimal Clean-Room Pseudocode
 
 ```python
 import math
 
-def wsd_lr(step: int, warmup_steps: int, stable_steps: int, decay_steps: int, max_lr: float, min_lr: float = 0.0) -> float:
+def wsd_lr(step, warmup_steps, stable_steps, decay_steps, max_lr, min_lr=0.0):
+    start = warmup_steps + stable_steps
+    if min(warmup_steps, stable_steps) < 0 or start < 1 or decay_steps < 1:
+        raise ValueError("Reserve a peak and a cooldown")
+    if not 0 <= step < start + decay_steps or not 0 <= min_lr <= max_lr:
+        raise ValueError("Invalid step or learning rate")
     if step < warmup_steps:
-        return max_lr * (step + 1) / max(1, warmup_steps)
-    if step < warmup_steps + stable_steps:
+        return max_lr * (step + 1) / warmup_steps
+    if step < start:
         return max_lr
-    t = min(1.0, (step - warmup_steps - stable_steps) / max(1, decay_steps))
-    # 1 - sqrt(t) decay (or linear: 1.0 - t)
-    return min_lr + (max_lr - min_lr) * (1.0 - math.sqrt(t))
+    progress = (step - start + 1) / decay_steps
+    return min_lr + (max_lr - min_lr) * (1 - math.sqrt(progress))
 ```
+
+## Practitioner Gotchas
+
+Set each PyTorch group's LR before the optimizer step, preserving LR ratios. Count successful updates from zero. A floor of zero makes the last weight update a no-op. Save the optimizer, scheduler position, data cursor and RNG state before branching. With batch ramps, a fixed share of updates need not represent the same share of tokens.
 
 ## Hyperparameter Knobs & Safe Defaults
 
-- **Decay fraction:** 10%–20% of total tokens. Shorter decays (<5%) under-recover; longer decays converge toward cosine behavior.
-- **Decay shape:** `1 - sqrt(t)` and linear-to-zero consistently edge out cosine-tail cooldowns in recent ablations.
-- **Data pairing:** Switch to higher-quality / math / code / long-context annealing data during the decay phase for disproportionate downstream gains.
+Try a cooldown of 10–20% of tokens. Compare linear and square-root tails at equal budgets. Hold the data mixture fixed when isolating schedule effects.
 
 ## 100-Step Smoke Test
 
-- Plot LR over the full step schedule before launch; verify step `0 -> warmup_steps` is strictly linear, stable plateau stays flat, and decay reaches `min_lr` cleanly at `total_steps`.
+With 5 warmup, 75 stable and 20 decay updates, check the peak at indices 4 and 79, a drop at 80 and the floor at 99. Replay from the stable checkpoint and compare rates.
 
-## Tradeoffs, Failure Modes & Scale Behavior
+## When NOT to Use
 
-- During the flat stable phase, live validation loss looks noticeably worse than a cosine run at the same intermediate token count; do **not** prematurely abort a WSD run by comparing mid-plateau loss against a decaying cosine curve! Always compare post-cooldown checkpoints.
+Skip a long plateau when the budget leaves too few updates for cooldown. Compare completed tails before ranking WSD against a cosine run.

@@ -23,6 +23,7 @@ scale_regimes:
   - frontier
 scaling_verdict: scales-up
 trades_off: []
+step_overhead: zero
 blast_radius: config-only
 symptoms_addressed:
   - grad-norm-explosion
@@ -56,7 +57,7 @@ observations:
     metric: "deep_relu_convergence"
     delta: "Corrected Xavier by 2x (Var(W) = 2 / fan_in) to account for ReLU zeroing half the distribution, enabling 30+ layer networks to converge from scratch"
     notes: "Essential foundation for ReLU/ReLU^2 and SwiGLU initialization theory."
-    source_url: "https://doi.org/10.1109/iccv.2015.123"
+    source_url: "https://arxiv.org/abs/1502.01852"
     locator: "Section 2.2, Equation 10"
   - source_label: "GPT-2 / modded-nanogpt Zero-Init Residual Projections"
     date: "2024-10"
@@ -74,7 +75,7 @@ sources:
     url: "https://proceedings.mlr.press/v9/glorot10a/glorot10a.pdf"
     kind: paper
   - title: "Delving Deep into Rectifiers: Surpassing Human-Level Performance on ImageNet Classification"
-    url: "https://doi.org/10.1109/iccv.2015.123"
+    url: "https://arxiv.org/abs/1502.01852"
     kind: paper
   - title: "modded-nanogpt"
     url: "https://github.com/KellerJordan/modded-nanogpt"

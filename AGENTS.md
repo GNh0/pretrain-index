@@ -8,7 +8,7 @@ Use progressive disclosure: fetch the manifest or compact index first, then read
 
 ### Local repo (zero server required)
 - `npm run cli -- search "<query>" --scale tiny-speedrun --axis compute-efficiency --backend apple-mlx`
-- `npm run cli -- recommend --scale tiny-speedrun --backend apple-mlx --modality text`
+- `npm run cli -- recommend --scale tiny-speedrun --backend apple-mlx --modality text --blast-radius config-only,local-module --budget-mode wall-clock`
 - `npm run cli -- get <id>`
 - `npm run cli -- diagnose <symptom>` (e.g. `loss-spike`, `logit-explosion`, `moe-router-collapse`, `fp8-fp4-underflow-nan`)
 - `npm run cli -- check-stack <id1,id2,id3> --backend tpu` (checks `requires` and `conflicts_with` edges in the lite-graph)
@@ -19,11 +19,13 @@ Use progressive disclosure: fetch the manifest or compact index first, then read
 
 ### HTTP API, MCP & Static Fast-Paths (when server or Worker is running)
 - For MCP discovery, call `search_techniques` with `{"q":"grouped query attention","scale":"tiny-speedrun","limit":5,"compact":true}`. Check `applied_filters` and use `get_technique` for details. `recommend_for_setup` also supports `compact: true`. Use backend IDs from `get_manifest`.
-- `POST /mcp` — Stateless Streamable HTTP Model Context Protocol server (14 tools + 3 resources; also available over local stdio via `npm run mcp`)
+- Use `get_techniques_batch` with 1–8 IDs for compact details. Both detail tools accept `sections` such as `["pseudocode","knobs","smoke_test"]` and return `available_sections`.
+- Scope recommendations with `blast_radius`, `exclude_blast_radius`, `category` or `exclude_categories`. Use `budget_mode=wall-clock` to downrank costly steps. Search and recommend accept `step_overhead` (`zero`, `low`, `moderate`, `high-unless-fused`). Unrated entries do not match an explicit cost filter.
+- `POST /mcp` — Stateless Streamable HTTP Model Context Protocol server (15 tools + 3 resources; also available over local stdio via `npm run mcp`)
 - `GET /AGENTS.md` — this file
 - `GET /llms.txt` — compact routing guide
 - `GET /docs/` — interactive Scalar OpenAPI 3.1 reference
-- `GET /api/v1/manifest.json` — full taxonomy, categories, scale buckets, symptoms, counts (<3 KB)
+- `GET /api/v1/manifest.json` — full taxonomy, categories, scale buckets, symptoms, counts
 - `GET /api/v1/index.jsonl` — 1-line-per-technique compact JSONL for bulk agent scanning
 - `GET /api/v1/graph.json` — full lite-graph adjacency list (`requires`, `synergizes_with`, `conflicts_with`, `evolved_from`)
 - `GET /api/v1/techniques?q=...&category=...&modality=...&scale=...&axis=...&tier=...&symptom=...&backend=...`
@@ -62,7 +64,7 @@ One file per entry. Never hand-edit generated files or central source indexes (t
 1. Check if the mechanism already exists (`npm run cli -- search "<keywords>"`). If it does, enrich the existing file or append to `observations[]`.
 2. Copy `templates/technique.md` to `techniques/<category>/<kebab-case-id>.md`.
 3. Fill the **8 required YAML fields**: `id`, `name`, `category`, `modalities`, `era`, `summary`, `optimizes`, `evidence_tier`.
-4. Add optional fields where known (`scale_regimes`, `scaling_verdict`, `trades_off`, `blast_radius`, `symptoms_addressed`, `edges`, `observations`, `assumptions`, `sources`). Use honest uncertainty rather than guessing.
+4. Add optional fields where known (`scale_regimes`, `scaling_verdict`, `trades_off`, `blast_radius`, `step_overhead`, `symptoms_addressed`, `edges`, `observations`, `assumptions`, `sources`). Use honest uncertainty rather than guessing.
    - Optional `hardware_backends` defaults to `[hardware-agnostic]`. Use a nonempty list of IDs from `taxonomy.yaml`. Entries are alternatives. Keep the portable tag alongside documented ports for portable methods. For specialized kernels or cluster techniques, list only supported paths. Check the entry for chip-specific limits.
    - Every backend accepts portable entries. CUDA Hopper/Blackwell also accepts Ampere/Ada, and CUDA multi-node accepts both CUDA families. Select `hardware-agnostic` for portable entries alone.
 5. Write original clean-room prose and independent pseudocode (CC0). Do not copy-paste paper text or proprietary code.

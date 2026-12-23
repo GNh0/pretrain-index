@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { CatalogDB } from "../src/db.ts";
 import { ROOT_DIR } from "../src/schema.ts";
 
 test("catalog commands run from a clean checkout with spaces in its path", async (t) => {
@@ -17,6 +18,15 @@ test("catalog commands run from a clean checkout with spaces in its path", async
 
   await t.test("build writes the database, manifest and worker bundle", () => {
     run("src/build.ts");
+    const db = new CatalogDB(join(cwd, ".generated/catalog.sqlite"));
+    try {
+      assert.equal(db.getTechnique("muon-optimizer")?.step_overhead, "high-unless-fused");
+      assert.ok(db.searchTechniques({ step_overhead: "high-unless-fused", limit: 1000 }).items.some(t => t.id === "muon-optimizer"));
+    } finally {
+      db.close();
+    }
+    const lines = readFileSync(join(cwd, ".generated/static/index.jsonl"), "utf8").trim().split("\n");
+    assert.equal(lines.map(line => JSON.parse(line)).find(row => row.id === "muon-optimizer").step_overhead, "high-unless-fused");
     assert.ok(statSync(join(cwd, ".generated/catalog.sqlite")).size > 0);
     const manifest = JSON.parse(readFileSync(join(cwd, ".generated/static/manifest.json"), "utf8"));
     const bundle = JSON.parse(readFileSync(join(cwd, ".generated/worker-bundle.json"), "utf8"));

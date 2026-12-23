@@ -21,6 +21,7 @@ scale_regimes:
   - frontier
 scaling_verdict: scales-up
 trades_off: []
+step_overhead: zero
 blast_radius: config-only
 symptoms_addressed:
   - slow-convergence
@@ -53,10 +54,10 @@ observations:
       precision: "bf16"
     outcome: positive
     metric: "val_loss_vs_cycle_mismatch"
-    delta: "Proved that setting cosine cycle length >1.25x the actual training budget severely degrades final validation loss; matching cycle length strictly to T beat mismatched schedules across every scale"
-    notes: "This exact horizon lock-in is why WSD (wsd-schedule) replaced cosine for continual/multi-branch frontier training in 2024-2026."
+    delta: "Overestimating the training horizon by more than 25% produced clear loss degradation in the reported cycle-length sweep."
+    notes: "Figure A1 compares six cycle lengths at two training budgets. The threshold is empirical."
     source_url: "https://doi.org/10.52202/068431-2176"
-    locator: "Section 3.1, Figure A1"
+    locator: "Appendix B, Figure A1"
 sources:
   - title: "SGDR: Stochastic Gradient Descent with Warm Restarts"
     url: "https://arxiv.org/abs/1608.03983"
@@ -68,34 +69,38 @@ sources:
 
 ## Mechanism
 
-After a short linear warmup (`~0.5%–2%` of total steps, typically `500–2,000` steps) to let Adam's second moment `v_t` stabilize without early gradient overshoot, cosine decay smoothly lowers learning rate from `lr_max` down to `lr_min`:
-
-```
-lr(t) = lr_min + 0.5 * (lr_max - lr_min) * (1 + cos(pi * (t - T_w) / (T - T_w)))
-```
+After warmup, one half-cosine connects the peak to a chosen floor. Matching the decay duration to the planned update budget avoids stopping partway through a long cycle.
 
 ## Minimal Clean-Room Pseudocode
 
 ```python
 import math
 
-def cosine_lr(step: int, warmup_steps: int, total_steps: int, max_lr: float, min_lr_ratio: float = 0.1) -> float:
+def cosine_lr(step, warmup_steps, total_steps, max_lr, min_lr_ratio=0.1):
+    peak = max(0, warmup_steps - 1)
+    if not 0 <= step < total_steps or warmup_steps < 0 or peak >= total_steps - 1:
+        raise ValueError("Reserve a peak and at least one decay interval")
+    if not 0 <= min_lr_ratio <= 1 or max_lr < 0:
+        raise ValueError("Invalid learning rate or floor ratio")
     if step < warmup_steps:
-        return max_lr * (step + 1) / max(1, warmup_steps)
-    progress = min(1.0, (step - warmup_steps) / max(1, total_steps - warmup_steps))
-    min_lr = max_lr * min_lr_ratio
-    return min_lr + 0.5 * (max_lr - min_lr) * (1.0 + math.cos(math.pi * progress))
+        return max_lr * (step + 1) / warmup_steps
+    u = (step - peak) / (total_steps - 1 - peak)
+    floor = max_lr * min_lr_ratio
+    return floor + (max_lr - floor) * (1 + math.cos(math.pi * u)) / 2
 ```
+
+## Practitioner Gotchas
+
+Use zero-based optimizer updates. Set LR before `optimizer.step()` when driving this function manually. If using `LambdaLR`, return a multiplier for each base LR and step the scheduler after a successful optimizer step. Avoid advancing on accumulation microbatches or skipped updates. Resume with the original horizon and scheduler state.
 
 ## Hyperparameter Knobs & Safe Defaults
 
-- **`min_lr_ratio`:** Historically `0.1` (Chinchilla, Llama 1/2), though modern ablations (Llama 3, SmolLM2/3) show decaying all the way to **`0.01` or `0.0`** squeezes out additional final-stage loss reduction!
-- **Warmup length:** Scale with global batch size (`~1B–8B` tokens warmup for multi-trillion runs; `100–500` steps for `<1B` proxy runs).
+Start with a floor ratio of `0.1`. Test lower floors against mixed-domain validation and check warmup against the actual global batch. At zero LR the last step updates no weights, including decoupled decay.
 
 ## 100-Step Smoke Test
 
-- Print `lr` at steps `0`, `warmup_steps`, `total_steps // 2`, and `total_steps - 1` before launch to confirm `lr` reaches `max_lr` at `warmup_steps` and hits `min_lr` strictly at `total_steps` (not `10×` later!).
+With five warmup steps, check the logged group rate at index 0 (one fifth of peak), 4 (peak) and 99 (floor). Verify no rebound and matching rates after resume.
 
-## Tradeoffs, Failure Modes & Scale Behavior
+## When NOT to Use
 
-- **Fatal operational flaw:** You cannot cleanly extend a finished cosine run (LR is already crushed at `min_lr`, so re-warming LR causes an immediate loss spike and wasted compute) and you cannot fairly compare two intermediate checkpoints at `50%` of different target horizons. Use `wsd-schedule` whenever token budget may expand or multiple annealing branches are planned!
+For an unknown stop date or repeated cooldown branches, consider WSD. Extending a completed cosine run requires an explicit decision about warmup and the new peak.

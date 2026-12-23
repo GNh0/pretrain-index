@@ -23,6 +23,7 @@ scale_regimes:
 scaling_verdict: scales-up
 trades_off:
   - sample-efficiency
+step_overhead: low
 blast_radius: local-module
 symptoms_addressed:
   - val-downstream-mismatch

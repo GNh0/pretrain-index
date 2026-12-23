@@ -1,7 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import type { CatalogStore, SearchParams, StaticAssetProvider, TechniqueCard } from "./store.ts";
+import { normalizeFilters } from "./filters.ts";
+import { notFound, suggestIds, techniqueView } from "./retrieval.ts";
+import { budgetModes, type CatalogStore, type SearchParams, type SetupParams, type StaticAssetProvider, type TechniqueCard } from "./store.ts";
 
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
@@ -23,8 +25,16 @@ function errorResult(message: string) {
   };
 }
 
-const filterValue = z.string().trim().min(1).optional();
-const backend = filterValue.describe("Backend ID from get_manifest, e.g. apple-mlx or cuda-ampere-ada");
+const value = z.string().trim().min(1);
+const filterValue = value.optional();
+const idList = z.union([value, z.array(value).min(1)]).optional();
+const backend = filterValue.describe("Hardware backend ID or accelerator name, e.g. apple-mlx, L4 or H100");
+const hardware_backend = filterValue.describe("Alias for backend");
+const techniqueIds = z.array(value).min(1);
+const detailFields = {
+  compact: z.boolean().optional().describe("Shorten observations, graph neighbors and recipe references"),
+  sections: z.array(value).min(1).optional().describe("Markdown headings or selectors such as pseudocode, gotchas, knobs, smoke_test, when_not_to_use"),
+};
 const setupFields = {
   backend,
   scale: filterValue.describe("Scale regime: tiny-speedrun, small-mid, large, frontier"),
@@ -32,7 +42,8 @@ const setupFields = {
   axis: filterValue.describe("Optimization axis, e.g. compute-efficiency, sample-efficiency, stability"),
   symptom: filterValue.describe("Symptom ID, e.g. loss-spike or logit-explosion"),
   scale_regime: filterValue.describe("Alias for scale"),
-  hardware_backend: filterValue.describe("Alias for backend. Use a backend ID, not a GPU model."),
+  hardware_backend,
+  step_overhead: filterValue.describe("Per-step cost: zero, low, moderate or high-unless-fused"),
   optimizes: filterValue.describe("Alias for axis"),
   compact: z.boolean().optional().describe("Use true for discovery. Omit graph edges and secondary details."),
 };
@@ -41,12 +52,6 @@ const searchText = z.string().trim()
   .refine(value => /[\p{L}\p{N}]/u.test(value), "Supply a search term or omit q to browse")
   .optional();
 const aliases = { query: "q", scale_regime: "scale", hardware_backend: "backend", optimizes: "axis" } as const;
-
-const taxonomyFields = {
-  backend: "hardware_backends", scale: "scale_regimes", modality: "modalities",
-  axis: "optimization_axes", symptom: "symptoms", category: "categories",
-  tier: "evidence_tiers", verdict: "scaling_verdicts", blast_radius: "blast_radius",
-} as const;
 
 function retrievalSchema<T extends z.ZodRawShape>(shape: T) {
   return z.object(shape, {
@@ -58,45 +63,46 @@ function retrievalSchema<T extends z.ZodRawShape>(shape: T) {
   }).strict();
 }
 
-function retrievalParams(args: SearchParams & Partial<Record<keyof typeof aliases, string>>, assets?: StaticAssetProvider) {
+function retrievalParams(args: SearchParams & SetupParams & Partial<Record<keyof typeof aliases, string>>, store: CatalogStore) {
   const filters = { ...args };
   const mapped: Record<string, string> = {};
   for (const alias of Object.keys(aliases) as (keyof typeof aliases)[]) {
     const field = aliases[alias];
     const value = filters[alias];
     if (value === undefined) continue;
-    if (filters[field] !== undefined && filters[field].toLowerCase() !== value.toLowerCase()) {
-      throw new Error(`Conflicting arguments "${field}" and "${alias}". Send only "${field}".`);
+    const current = filters[field];
+    if (current !== undefined && current.toLowerCase() !== value.toLowerCase()) {
+      // Compare values after expansion so e.g. "L4" and "cuda-ampere-ada" agree.
+      const left = normalizeFilters({ [field]: current }, store.taxonomy);
+      const right = normalizeFilters({ [field]: value }, store.taxonomy);
+      if (left.applied_filters[field] !== right.applied_filters[field]) {
+        throw new Error(`Conflicting arguments "${field}" and "${alias}". Send only "${field}".`);
+      }
+      if (right.resolved_aliases) filters[field] = value;
     }
     filters[field] ??= value;
     delete filters[alias];
     mapped[alias] = field;
   }
-  // Unknown backends otherwise match every portable entry and look like a successful filter.
-  const manifest = assets?.getManifestJson();
-  if (manifest) {
-    const { taxonomy } = JSON.parse(manifest);
-    for (const key of Object.keys(taxonomyFields) as (keyof typeof taxonomyFields)[]) {
-      const value = filters[key];
-      if (value === undefined) continue;
-      const choices: string[] = taxonomy[taxonomyFields[key]].map(({ id }: { id: string }) => id);
-      const id = choices.find(choice => choice.toLowerCase() === value.toLowerCase());
-      if (!id) throw new Error(`Unknown ${key} "${value}". Choose one of ${choices.join(", ")}.`);
-      filters[key] = id;
-    }
-  }
-  return { applied_filters: filters, ...(Object.keys(mapped).length > 0 && { aliased_params: mapped }) };
+  return {
+    ...normalizeFilters(filters, store.taxonomy),
+    ...(Object.keys(mapped).length > 0 && { aliased_params: mapped }),
+  };
 }
 
 function compactCard(t: TechniqueCard) {
   const { id, name, category, era, summary, evidence_tier, scaling_verdict, scale_regimes, hardware_backends } = t;
-  return { id, name, category, era, summary, evidence_tier, scaling_verdict, scale_regimes, hardware_backends };
+  return {
+    id, name, category, era, summary, evidence_tier, scaling_verdict, scale_regimes, hardware_backends,
+    blast_radius: t.blast_radius, optimizes: t.optimizes, trades_off: t.trades_off,
+    ...(t.step_overhead && t.step_overhead !== "unspecified" && { step_overhead: t.step_overhead }),
+  };
 }
 
 export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvider): McpServer {
   const server = new McpServer({
     name: "pretrain-index",
-    version: "0.6.1",
+    version: "0.7.0",
   });
 
   // --- Tools ---
@@ -104,8 +110,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     "get_manifest",
     {
       title: "Get Taxonomy & Corpus Manifest",
-      description:
-        "Fetch the compact pretrain-index manifest: all 8 pillars, 27 categories, 9 modalities, hardware backends, scale regimes, optimization axes, evidence tiers, diagnostic symptoms, and live corpus counts. Call this first when exploring unfamiliar filters.",
+      description: "Look up taxonomy IDs, scale ranges, evidence tiers, hardware backends, edit scopes, step costs and live catalog counts.",
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async () => {
@@ -116,6 +121,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
       const techniques = store.searchTechniques({ limit: 200 });
       return jsonResult({
         name: "pretrain-index",
+        taxonomy: store.taxonomy,
         counts: {
           techniques: techniques.total,
           recipes: store.listRecipes().length,
@@ -131,7 +137,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     "search_techniques",
     {
       title: "Search Pre-training Techniques",
-      description: "Rank pre-training techniques. Start with q, compact: true and a small limit. Use get_technique for details.",
+      description: "Search and rank pre-training techniques by keyword, alias or natural language query. Filter by scale, hardware, category, modality or evidence. Use compact cards for discovery.",
       inputSchema: retrievalSchema({
         ...setupFields,
         q: searchText.describe("Full-text query, e.g. logit explosion, rectified flow, muon"),
@@ -149,7 +155,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async ({ compact, ...args }) => {
-      const info = retrievalParams(args, assets);
+      const info = retrievalParams(args, store);
       const result = store.searchTechniques(info.applied_filters);
       return jsonResult({ ...info, total: result.total, items: compact ? result.items.map(compactCard) : result.items });
     },
@@ -158,18 +164,36 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
   server.registerTool(
     "get_technique",
     {
-      title: "Get Full Technique Specification",
-      description:
-        "Retrieve the complete specification for a single pre-training technique: full Markdown guide, clean-room pseudocode, practitioner gotchas, knobs, 100-step smoke test, verified empirical observations, 1-hop lite-graph neighborhood, and recipes using it.",
-      inputSchema: {
-        id: z.string().min(2).describe("Exact technique ID slug (e.g. 'qk-norm', 'muon-optimizer', 'vla-action-tokenization-and-chunking')"),
-      },
+      title: "Get Technique Specification",
+      description: "Fetch one technique by ID. Select Markdown sections for pseudocode, knobs, gotchas or a smoke test. Includes evidence, graph neighbors and recipes.",
+      inputSchema: retrievalSchema({ id: value, ...detailFields }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ id }) => {
+    async ({ id, ...options }) => {
       const item = store.getTechnique(id);
-      if (!item) return errorResult(`Technique "${id}" not found. Use search_techniques to find valid IDs.`);
-      return jsonResult(item);
+      if (!item) return errorResult(notFound(store, "techniques", id));
+      return jsonResult(techniqueView(item, options));
+    },
+  );
+
+  server.registerTool(
+    "get_techniques_batch",
+    {
+      title: "Get Multiple Technique Specifications",
+      description: "Batch fetch 1–8 technique IDs for comparison. Select the same Markdown sections across entries. Compact by default, with suggestions for missing IDs.",
+      inputSchema: retrievalSchema({ ids: techniqueIds.max(8), ...detailFields }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ ids, compact = true, sections }) => {
+      const items = [];
+      const not_found = [];
+      let liveIds: string[] | undefined;
+      for (const id of ids) {
+        const item = store.getTechnique(id);
+        if (item) items.push(techniqueView(item, { compact, sections }));
+        else not_found.push({ id, suggestions: suggestIds(id, liveIds ??= store.listIds("techniques")) });
+      }
+      return jsonResult({ items, not_found });
     },
   );
 
@@ -177,18 +201,28 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     "check_stack",
     {
       title: "Check Technique Stack Compatibility",
-      description:
-        "Validate a proposed combination of pre-training techniques against the lite-graph. Detects conflicts_with collisions, missing requires prerequisites, active synergizes_with pairs, and small-scale-only / low-evidence warnings before launching GPU runs.",
-      inputSchema: {
+      description: "Validate a stack of technique IDs. Find conflicts, missing prerequisites, synergies, evidence risks and hardware incompatibilities before training.",
+      inputSchema: retrievalSchema({
+        ids: techniqueIds.optional().describe("Technique IDs to check together"),
+        techniques: techniqueIds.optional().describe("Alias for ids"),
         backend,
-        ids: z
-          .array(z.string().min(2))
-          .min(1)
-          .describe("List of technique IDs to validate together (e.g. ['muon-optimizer', 'qk-norm', 'fp8-blockwise-training'])"),
-      },
+        hardware_backend,
+      }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ ids, backend }) => jsonResult(store.checkStack(ids, backend)),
+    async ({ ids, techniques, ...args }) => {
+      const selected = ids ?? techniques;
+      if (!selected) return errorResult('Supply "ids" or its alias "techniques".');
+      if (ids && techniques && (ids.length !== techniques.length || ids.some((id, i) => id !== techniques[i]))) {
+        return errorResult('Conflicting arguments "ids" and "techniques". Send only "ids".');
+      }
+      const { applied_filters, aliased_params, ...info } = retrievalParams(args, store);
+      const mapped = { ...aliased_params, ...(techniques && { techniques: "ids" }) };
+      return jsonResult({
+        ...store.checkStack(selected, applied_filters.backend), ...info,
+        ...(Object.keys(mapped).length > 0 && { aliased_params: mapped }),
+      });
+    },
   );
 
   server.registerTool(
@@ -204,7 +238,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     },
     async ({ id }) => {
       const lineage = store.traceLineage(id);
-      if (!lineage) return errorResult(`Technique "${id}" not found.`);
+      if (!lineage) return errorResult(notFound(store, "techniques", id));
       return jsonResult(lineage);
     },
   );
@@ -213,23 +247,24 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     "diagnose_symptom",
     {
       title: "Diagnose Training Failure Symptom",
-      description:
-        "Given a live pre-training failure symptom (e.g. loss-spike, logit-explosion, grad-norm-explosion, moe-router-collapse, fp8-fp4-underflow-nan, slow-convergence, long-context-degradation), return ranked interventions and matching triage playbooks.",
+      description: "Diagnose training failures such as loss spikes, logit explosion, router collapse or slow convergence. Get ranked interventions and triage playbooks.",
       inputSchema: {
         symptom: z.string().min(2).describe("Symptom slug (e.g. 'loss-spike', 'logit-explosion', 'moe-router-collapse')"),
         scale: z.string().optional().describe("Optional scale regime filter: tiny-speedrun, small-mid, large, frontier"),
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ symptom, scale }) => jsonResult(store.diagnoseSymptom(symptom, scale)),
+    async args => {
+      const { applied_filters, ...info } = retrievalParams(args, store);
+      return jsonResult({ ...store.diagnoseSymptom(applied_filters.symptom!, applied_filters.scale), ...info });
+    },
   );
 
   server.registerTool(
     "list_recipes",
     {
       title: "List Composed Pre-training Recipes",
-      description:
-        "List all 39+ end-to-end composed pre-training stacks across eras, scales, and modalities (2017 Transformer through GPT-3, Chinchilla, Llama 3/4, DeepSeek-V3/V3.2/V4, Qwen 3, Kimi K2/K3, Gemma 3/4, MiniMax-01/M2, GLM-4.5/5, Nemotron-H/3, OLMo 2/3, SmolLM 3, modded-nanogpt 2026, SD3/Flux, Wan 2.1, LTX-2, SolarWM, V-JEPA 2, Moshi, π0 VLA, Evo 2).",
+      description: "Browse end-to-end model training recipes by name, year, scale and modality. Returns recipe IDs and component techniques.",
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async () => jsonResult({ items: store.listRecipes() }),
@@ -248,7 +283,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     },
     async ({ id }) => {
       const recipe = store.getRecipe(id);
-      if (!recipe) return errorResult(`Recipe "${id}" not found. Call list_recipes to see valid IDs.`);
+      if (!recipe) return errorResult(notFound(store, "recipes", id));
       return jsonResult(recipe);
     },
   );
@@ -276,8 +311,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     "list_playbooks",
     {
       title: "List Diagnostic & Hill-Climbing Playbooks",
-      description:
-        "Retrieve step-by-step triage checklists and pre-training hill-climbing playbooks (loss spike triage, FP8/FP4 migration, MoE router collapse recovery, multimodal early-fusion stability, diffusion/flow-matching checklist, proxy-to-scale HP transfer).",
+      description: "Browse diagnostic checklists and troubleshooting playbooks, or fetch one by ID for step-by-step training guidance.",
       inputSchema: {
         id: z.string().optional().describe("Optional playbook ID to fetch a single playbook"),
       },
@@ -286,7 +320,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     async ({ id }) => {
       if (id) {
         const pb = store.getPlaybook(id);
-        if (!pb) return errorResult(`Playbook "${id}" not found.`);
+        if (!pb) return errorResult(notFound(store, "playbooks", id));
         return jsonResult(pb);
       }
       return jsonResult({ items: store.listPlaybooks() });
@@ -308,8 +342,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     "list_labs",
     {
       title: "List Frontier Labs & Hardware Fleets",
-      description:
-        "List all 25 frontier AI lab dossiers (Google DeepMind, Anthropic, OpenAI, NVIDIA, Meta FAIR/MSL, DeepSeek, Moonshot Kimi, Prime Intellect, Hugging Face, Mistral, Zhipu GLM, MiniMax, Alibaba Qwen, xAI/SpaceXSI, ByteDance Seed, AllenAI OLMo, Apple, Microsoft, Cohere, Swiss AI, AWS, IBM, TII, Databricks, Open Speedruns) with their training accelerators, interconnect topologies, sub-dossier counts, and signature pre-training techniques. Filter optionally by keyword, accelerator (e.g. 'TPU', 'Trainium', 'GB200', 'GB300', 'Vera Rubin', 'H800', 'MI300X', 'Maia', 'RoCEv2'), or openness tier.",
+      description: "Find research labs by name, model, accelerator, interconnect or openness. Lists hardware fleets and signature techniques.",
       inputSchema: {
         q: z.string().optional().describe("Keyword search across lab names, clusters, models, interconnects, sub-dossiers, and niche techniques"),
         accelerator: z.string().optional().describe("Filter by hardware/interconnect substring (e.g. 'TPU', 'Trainium', 'GB200', 'GB300', 'Vera Rubin', 'H800', 'MI300X', 'Maia', 'RoCEv2')"),
@@ -324,8 +357,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     "get_lab",
     {
       title: "Get Frontier Lab Pre-training Dossier",
-      description:
-        "Retrieve the full pre-training dossier for a specific frontier lab including cluster hardware fleets, interconnect topologies, modular per-model/cluster sub-dossiers (documents[]), niche pre-training tricks, failure ops lessons, disclosure boundaries, linked technique IDs, recipes, and verified primary sources.",
+      description: "Fetch a lab dossier by ID with model reports, hardware clusters, interconnects, operations, recipes and primary sources.",
       inputSchema: {
         id: z.string().min(2).describe("Lab ID slug (e.g. 'google-deepmind', 'anthropic', 'openai', 'deepseek', 'nvidia', 'meta-fair')"),
       },
@@ -333,7 +365,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     },
     async ({ id }) => {
       const lab = store.getLab(id);
-      if (!lab) return errorResult(`Lab "${id}" not found. Call list_labs to see valid IDs.`);
+      if (!lab) return errorResult(notFound(store, "labs", id));
       return jsonResult(lab);
     },
   );
@@ -342,15 +374,20 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     "recommend_for_setup",
     {
       title: "Recommend a Pre-training Stack",
-      description: "Rank a compatible stack. Use compact: true for short cards. Always includes prerequisites and conflicts.",
+      description: "Recommend a compatible training stack for a model scale, accelerator, optimization goal and budget. Filter by edit scope or step overhead. Includes prerequisites and conflicts.",
       inputSchema: retrievalSchema({
         ...setupFields,
+        category: idList.describe("Include any primary or secondary category ID"),
+        exclude_categories: idList.describe("Exclude matching category IDs"),
+        blast_radius: idList.describe("Allowed edit scopes, e.g. config-only, local-module, optimizer-loop"),
+        exclude_blast_radius: idList.describe("Disallowed edit scopes, e.g. data-pipeline or distributed-kernel"),
+        budget_mode: z.enum(budgetModes).optional().describe("Balanced by default. Wall-clock penalizes throughput costs."),
         limit: z.number().int().min(1).max(25).optional().describe("Number of recommendations (default 10)"),
       }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async ({ compact, ...args }) => {
-      const info = retrievalParams(args, assets);
+      const info = retrievalParams(args, store);
       const result = store.recommendForSetup(info.applied_filters);
       const cards = result.recommendations;
       return jsonResult({ ...info, ...result, recommendations: compact ? cards.map(compactCard) : cards });

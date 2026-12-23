@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { before, describe, it } from "node:test";
 import { buildCatalog, DB_PATH } from "../src/build.ts";
+import type { SetupParams, TechniqueCard } from "../src/store.ts";
 import { ROOT_DIR } from "../src/schema.ts";
 
 function runCli(args: string[]) {
@@ -123,6 +124,52 @@ describe("pretrain-index CLI argument parsing", () => {
     assert.equal(rec.setup.backend, "tpu");
     assert.equal(rec.setup.limit, 2);
     assert.ok(Array.isArray(rec.recommendations) && rec.recommendations.length > 0 && rec.recommendations.length <= 2);
+  });
+
+  it("applies scope and budget flags, accepts repeated lists and echoes accelerator aliases", () => {
+    const report = runCliJson<{ setup: SetupParams; recommendations: TechniqueCard[]; resolved_aliases: Record<string, string> }>([
+      "recommend", "--backend=L4", "--scale", "tiny", "--budget-mode", "wall-clock",
+      "--category", "optimizers", "--category", "schedules-batching", "--exclude-categories=scaling-laws,data-curation",
+      "--blast-radius=config-only,local-module,optimizer-loop", "--exclude-blast-radius=local-module", "--json",
+    ]);
+    assert.equal(report.setup.budget_mode, "wall-clock");
+    assert.equal(report.setup.backend, "cuda-ampere-ada");
+    assert.equal(report.setup.scale, "tiny-speedrun");
+    assert.deepEqual(report.resolved_aliases, { backend: "L4 -> cuda-ampere-ada", scale: "tiny -> tiny-speedrun" });
+    assert.ok(report.recommendations.length);
+    for (const t of report.recommendations) {
+      assert.ok(["optimizer-loop", "config-only"].includes(t.blast_radius));
+      const categories = [t.category, ...t.secondary_categories];
+      assert.ok(categories.some(c => ["optimizers", "schedules-batching"].includes(c)));
+      assert.ok(categories.every(c => !["scaling-laws", "data-curation"].includes(c)));
+    }
+    const result = runCliJson<{ items: TechniqueCard[] }>([
+      "search", "muon optimizer short training", "--backend=H100", "--blast-radius=optimizer-loop", "--json",
+    ]);
+    assert.equal(result.items[0].id, "muon-optimizer");
+    assert.ok(result.items.every(t => t.blast_radius === "optimizer-loop"));
+    const stack = runCliJson<{ backend_warnings: { requested_backend: string }[] }>([
+      "check-stack", "fp8-blockwise-training", "--backend=L4", "--json",
+    ]);
+    assert.equal(stack.backend_warnings[0].requested_backend, "cuda-ampere-ada");
+    for (const command of ["search", "recommend"]) {
+      const data = runCliJson<{ items?: TechniqueCard[]; recommendations?: TechniqueCard[] }>([command, "--step-overhead=low", "--json"]);
+      assert.ok((data.items ?? data.recommendations)!.every(t => t.step_overhead === "low"));
+    }
+  });
+
+  it("reports invalid filter values without treating them as portable or unfiltered", () => {
+    for (const [args, expected] of [
+      [["search", "--backend=banana-gpu"], /Unknown backend.*cuda-ampere-ada/],
+      [["recommend", "--budget-mode=invalid"], /balanced, wall-clock, isoflop/],
+      [["recommend", "--exclude-blast-radius=local-module,invalid"], /Unknown exclude_blast_radius/],
+      [["recommend", "--scale=small"], /tiny-speedrun \(<500M\).*frontier \(100B\+\)/],
+      [["search", "--step-overhead=fast"], /Unknown step_overhead/],
+    ] as const) {
+      const result = runCli([...args]);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, expected);
+    }
   });
 
   it("handles --help on subcommands and rejects unknown flags or invalid --limit/--offset values", () => {

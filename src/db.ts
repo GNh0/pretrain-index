@@ -1,7 +1,7 @@
 import { TechniqueIndex, toCard } from "./search-scoring.ts";
-import type { SetupParams } from "./store.ts";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { loadTaxonomy } from "./schema.ts";
 import { DB_PATH } from "./build.ts";
 import type {
   LabDocFrontmatter,
@@ -11,7 +11,7 @@ import type {
   RecipeFrontmatter,
   TechniqueFrontmatter,
 } from "./schema.ts";
-import type { CatalogStore, SearchParams } from "./store.ts";
+import type { CatalogStore, Collection, SetupParams, SearchParams } from "./store.ts";
 
 export type { SearchParams, TechniqueCard } from "./store.ts";
 
@@ -45,6 +45,18 @@ export class CatalogDB implements CatalogStore {
 
   close() {
     this.db.close();
+  }
+
+  get taxonomy() { return loadTaxonomy(); }
+
+  listIds(collection: Collection) {
+    const queries = {
+      techniques: "SELECT id FROM techniques",
+      recipes: "SELECT id FROM recipes",
+      labs: "SELECT id FROM labs",
+      playbooks: "SELECT id FROM playbooks",
+    };
+    return this.db.prepare(queries[collection]).all().map(row => row.id as string);
   }
 
   searchTechniques(params: SearchParams) {

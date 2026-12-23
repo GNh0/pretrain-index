@@ -6,7 +6,7 @@ modalities:
   - text
   - multimodal
 era: 2026
-summary: "Practitioner techniques optimizing the two massive V × d vocabulary tables: sharing embeddings early and untying lm_head at ~2/3 of training for free capacity specialization, plus updating only batch-touched embedding rows sparsely to slash AdamW bandwidth and inter-GPU All-Reduce traffic."
+summary: "Separates input and output tables to specialize their weights. Sparse row updates can reduce traffic on input-only tables when few rows are active."
 optimizes:
   - systems-throughput
   - sample-efficiency
@@ -20,14 +20,14 @@ scale_regimes:
   - small-mid
   - large
 scaling_verdict: regime-dependent
-trades_off: []
+trades_off: [downstream-inference]
+step_overhead: moderate
 blast_radius: optimizer-loop
 symptoms_addressed:
   - low-mfu
   - slow-convergence
 edges:
-  requires:
-    - bpe-and-vocab-scaling
+  requires: []
   synergizes_with:
     - fused-chunked-cross-entropy
     - engram-and-hashed-ngram-memory
@@ -43,9 +43,9 @@ observations:
       tokens: "<330M"
       precision: "bf16/fp8"
     outcome: positive
-    metric: "wall_clock_and_val_loss"
-    delta: "Untying embed and lm_head at ~2/3 of training + accumulating embed/lm_head grads for 2-4 steps + sparse row-wise updates (touching only active rows, beta1=0, scalar per-row v) cut step overhead and improved final validation loss"
-    notes: "Tagged T4 practitioner lore because exact controlled ablations at 7B-70B scale are scarce, though standard large LLMs (Llama 3 8B+, DeepSeek-V3) already untie from step 0 while small LLMs (<3B) often tie from step 0."
+    metric: "recipe_adoption"
+    delta: "The recipe lists untying at two thirds of training and sparse updates with one second moment per active row."
+    notes: "The log combines multiple changes. It does not establish a general split time or an isolated throughput gain."
     source_url: "https://github.com/KellerJordan/modded-nanogpt"
     locator: "README techniques list"
 sources:
@@ -56,30 +56,44 @@ sources:
 
 ## Mechanism
 
-Token embeddings `W_emb` and output unembedding `W_lm` (`[V, d]`, e.g., `128K × 4096 = 524M` parameters each!) behave completely differently from hidden Transformer matrices:
-1. **Early Tie → Late Untie (Best of Both Worlds for `< 3B` models):** Tying `W_lm = W_emb` early accelerates representation bootstrap because every token receives dense `lm_head` softmax gradients on every step even when it doesn't appear as an input token! However, late in training input semantics and output next-token geometry diverge—**cloning and untying `W_lm` from `W_emb` at ~60–70% of training** lets both specialize cleanly during cooldown without paying early cold-start drag!
-2. **Sparse Row-Wise Updates (Critical for Huge Vocabs & `engram-and-hashed-ngram-memory`):** In a single step, only a small fraction of rows in a `256K` vocab or `84M`-row n-gram table appear in the batch. Running dense AdamW sweeps and weight-decays **every single untouched row** every step! Tracking only `unique(input_ids)` touched rows (`beta1 = 0`, 1 scalar second moment per row, exchanged sparsely across GPUs every `k = 2–4` steps) slashes embedding optimizer memory and communication dramatically.
+Tying the output projection to the input embedding shares one `[V, d]` parameter. Dense softmax sends gradients to almost every row, even if few distinct IDs occur as inputs. Untying creates an input-only table eligible for sparse gradients. It also adds `V * d` parameters. At width 4096 this is 1,048,576 weights for a 256-byte vocabulary versus 524,288,000 for 128,000 tokens, before gradients and optimizer state. Output projection FLOPs are unchanged.
 
 ## Minimal Clean-Room Pseudocode
 
+This single-process example assumes a tied dense embedding and a standard AdamW optimizer. Call between updates after clearing gradients with `set_to_none=True`. It starts fresh head moments and retains the original shared history on the input side.
+
 ```python
 import torch
+from torch import nn
 
 @torch.no_grad()
-def untie_lm_head_mid_run(embed_weight: torch.nn.Parameter, lm_head: torch.nn.Linear):
-    # Call once at ~66% of training (remember to register the new parameter with the AdamW optimizer!)
-    lm_head.weight = torch.nn.Parameter(embed_weight.detach().clone())
+def untie_lm_head_mid_run(embedding, lm_head, optimizer):
+    shared = embedding.weight
+    if shared is not lm_head.weight or embedding.sparse or not shared.requires_grad:
+        raise ValueError("Expected a trainable tied dense embedding")
+    if shared.grad is not None:
+        raise ValueError("Finish the step and clear gradients before untying")
+    group, = [g for g in optimizer.param_groups if any(p is shared for p in g["params"])]
+    head = nn.Parameter(shared.detach().clone())
+    group["params"].append(head)  # same group LR, decay and scheduler
+    lm_head.weight = head
+    return head
 ```
+
+## Practitioner Gotchas
+
+Save the tying flag and restore the same parameter identities and group ordering before loading optimizer state. Check that checkpoint loaders do not retie automatically. For DDP, sharded or compiled models, plan the change at a reconstruction boundary so hooks, shards, graphs and optimizer state refer to the new parameters.
+
+Sparse lookup is a separate change. Use `nn.Embedding(..., sparse=True)` with a compatible optimizer such as `SparseAdam` on that table only. Stock AdamW rejects sparse gradients. SparseAdam still allocates dense moments and differs from a custom scalar-per-row accumulator. Coalesce duplicate row gradients before squaring them and combine contributions from all ranks. Skipping untouched rows changes momentum and decay semantics.
 
 ## Hyperparameter Knobs & Safe Defaults
 
-- **Model size rule:** Below `~3B`, start tied and optionally untie at `~66%` (before WSD cooldown); above `~7B`, untie from step 0 (`W_emb` and `W_lm` are `< 8%` of total params).
-- **Separate Embedding LR:** Even when using `muon-optimizer` on hidden matrices, embeddings and `lm_head` MUST use `adamw-decoupled` with their own tuned LR (often `10×–20×` higher in speedrun setups when initialized small, or `1× base_lr` in standard `mup-and-completep`).
+Compare tied, untied from initialization and a late split at the same token budget. Account for model size and serving memory. The moderate rating reflects the extra dense table update. Sparse gains depend on the global unique-row fraction and communication backend.
 
 ## 100-Step Smoke Test
 
-- Right after mid-run untying, verify `id(embed.weight) != id(lm_head.weight)` AND confirm `lm_head.weight` is present in `optimizer.param_groups` (forgetting to add the newly cloned Parameter to the optimizer silently freezes `lm_head` for the rest of training!).
+Check unchanged logits immediately after cloning in evaluation mode, distinct storage and exactly one optimizer reference per weight. After another step, verify both weights receive gradients and diverge. Test checkpoint reload.
 
-## Tradeoffs, Failure Modes & Scale Behavior
+## When NOT to Use
 
-- Untying adds `V * d` extra parameters (`~0.5B` for `V=128K, d=4096`) to model checkpoints and serving HBM, which matters on edge `1B` models (e.g., Llama 3.2 1B/3B and Gemma 2/3 stay tied to save ~250M–500M inference params).
+Stay tied if the added table crowds out useful hidden capacity. Skip sparse exchange when most rows are active or the table still receives dense softmax gradients.

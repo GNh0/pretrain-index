@@ -21,6 +21,7 @@ scale_regimes:
   - frontier
 scaling_verdict: large-scale-only
 trades_off: []
+step_overhead: high-unless-fused
 blast_radius: optimizer-loop
 symptoms_addressed:
   - logit-explosion

@@ -8,9 +8,7 @@ modalities:
   - multimodal
 era: 2024
 summary: "Mixes the first layer's Value tensor (or dedicated token-level value embeddings) directly into every deeper attention layer's Value vectors via learnable per-layer scalars, combating deep over-smoothing and improving parameter and data efficiency."
-optimizes:
-  - sample-efficiency
-  - compute-efficiency
+optimizes: [sample-efficiency]
 evidence_tier: T1_replicated_ablation
 aliases:
   - ResFormer
@@ -23,6 +21,7 @@ scale_regimes:
 scaling_verdict: regime-dependent
 trades_off:
   - systems-throughput
+step_overhead: moderate
 blast_radius: local-module
 symptoms_addressed:
   - slow-convergence
@@ -84,35 +83,39 @@ sources:
 
 ## Mechanism
 
-Standard Transformers preserve low-level features across depth via hidden-state residual connections (`x_l`), yet deep attention layers suffer from representation over-smoothing where token-identity signals become diluted inside Value projections `V_l`. Value Residual Learning adds a direct shortcut from layer 1's value tensor `V_1` into each subsequent layer `l >= 2`:
-
-```
-V_l' = lambda_1 * V_l + lambda_2 * V_1
-```
-
-(typically initialized at `lambda_1 = 0.5, lambda_2 = 0.5` or `1 - alpha, alpha` per layer/head). A related speedrun variant (`modded-nanogpt`) bypasses `V_1` entirely by learning sparse token-level value embedding tables added into select layers' `V_l`.
+Deeper attention layers can mix their local values with the first layer's values for the same tokens. The example uses a convex mixture with one learned logit per KV head. Independent input and residual scales are another parameterization. A dedicated token-value table is a different source of features and adds `vocab_size * value_width` weights per table.
 
 ## Minimal Clean-Room Pseudocode
 
 ```python
 import torch
+from torch import nn
 
-def apply_value_residual(v_curr: torch.Tensor, v_first: torch.Tensor, lam: torch.Tensor) -> torch.Tensor:
-    # lam: learnable scalar (or per-head tensor); initialize lam = 0.0 so sigmoid(lam) = 0.5
-    alpha = torch.sigmoid(lam)
-    return (1.0 - alpha) * v_curr + alpha * v_first
+class ValueResidual(nn.Module):
+    def __init__(self, kv_heads):
+        super().__init__()
+        self.logit = nn.Parameter(torch.zeros(1, 1, kv_heads, 1))
+
+    def forward(self, current, first):
+        # Both values are [batch, sequence, kv_heads, head_dim].
+        if current.ndim != 4 or first.shape != current.shape or current.size(2) != self.logit.size(2):
+            raise ValueError("Expected matching KV layouts")
+        alpha = self.logit.sigmoid().to(current.dtype)
+        return torch.lerp(current, first, alpha)
 ```
+
+## Practitioner Gotchas
+
+Create one module per deeper layer before optimizer construction. Pass `first` through the same forward graph without detaching, overwriting it or caching it across batches. Mix before repeating KV heads for grouped-query attention and before transposing for PyTorch SDPA. In decoding, cache each layer's mixed values once. Reuse alone does not shrink that cache.
 
 ## Hyperparameter Knobs & Safe Defaults
 
-- Initialize `alpha` near `0.5` (or small `0.1–0.2` if retrofitting onto a deep model) so early gradients flow smoothly into `W_V` of layer 1.
-- Exclude scalar mixing weights `lam` from weight decay and apply AdamW (not Muon) to them.
+Zero logits give equal mixing. When adapting a trained model try a negative initial logit to favor its existing local path. Keep scalar gates out of matrix optimizers. Budget the retained first-layer activation and its backward path, including transfers across pipeline stages.
 
 ## 100-Step Smoke Test
 
-- Verify `v_first` is NOT detached (gradients from deep layers must flow back into layer 1's `W_V`) and confirm `alpha` moves away from initialization across layers (middle and final layers typically learn distinct mixing weights).
+At initialization check the mixture against the arithmetic mean. With distinct inputs, check a downstream loss sends gradients to both value branches and to the gate. Compare cached decoding with full-sequence output.
 
-## Tradeoffs, Failure Modes & Scale Behavior
+## When NOT to Use
 
-- **Pipeline Parallelism (PP) friction (important frontier caveat):** Carrying `V_1` from layer 0 to layer `L-1` creates a long-range cross-stage activation dependency in Pipeline Parallel clusters (`PP > 1`), requiring either extra inter-stage communication or restricting value residuals to local PP stages / dedicated token value embeddings!
-- Strongest controlled ablations exist up to `~1B–3B` scale (`regime-dependent` / less publicly verified at `100B+` PP frontier scale).
+Avoid cross-stage reuse if activation traffic dominates. Different head layouts, token order or pruning require explicit alignment before mixing.

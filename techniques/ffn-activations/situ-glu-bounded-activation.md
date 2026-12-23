@@ -22,6 +22,7 @@ scale_regimes:
 scaling_verdict: large-scale-only
 trades_off:
   - systems-throughput
+step_overhead: moderate
 blast_radius: local-module
 symptoms_addressed:
   - fp8-fp4-underflow-nan

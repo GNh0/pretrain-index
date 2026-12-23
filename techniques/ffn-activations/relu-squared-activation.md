@@ -21,6 +21,7 @@ scale_regimes:
   - large
 scaling_verdict: scales-up
 trades_off: []
+step_overhead: low
 blast_radius: local-module
 symptoms_addressed:
   - slow-convergence

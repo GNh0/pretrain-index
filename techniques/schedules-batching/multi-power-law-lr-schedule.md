@@ -22,6 +22,7 @@ scale_regimes:
   - large
 scaling_verdict: regime-dependent
 trades_off: []
+step_overhead: zero
 blast_radius: config-only
 symptoms_addressed:
   - hp-transfer-failure

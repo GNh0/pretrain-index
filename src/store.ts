@@ -4,6 +4,7 @@ import type {
   OpenProblemFrontmatter,
   PlaybookFrontmatter,
   RecipeFrontmatter,
+  Taxonomy,
   TechniqueFrontmatter,
 } from "./schema.ts";
 
@@ -16,6 +17,7 @@ export interface TechniqueCard {
   evidence_tier: string;
   scaling_verdict: string;
   blast_radius: string;
+  step_overhead?: string;
   modalities: string[];
   hardware_backends: string[];
   secondary_categories: string[];
@@ -30,13 +32,14 @@ export interface TechniqueCard {
 export interface SearchParams {
   backend?: string;
   q?: string;
-  category?: string;
+  category?: string | string[];
   modality?: string;
   scale?: string;
   axis?: string;
   tier?: string;
   verdict?: string;
-  blast_radius?: string;
+  blast_radius?: string | string[];
+  step_overhead?: string;
   symptom?: string;
   era_min?: number;
   era_max?: number;
@@ -54,9 +57,20 @@ export type TechniqueDetail = TechniqueFrontmatter & {
 
 type Neighbor = Pick<TechniqueCard, "id" | "name" | "category" | "era" | "evidence_tier"> & { rel: string };
 
-export type SetupParams = Pick<SearchParams, "scale" | "backend" | "modality" | "axis" | "symptom" | "limit">;
+export const budgetModes = ["balanced", "wall-clock", "isoflop"] as const;
+export type SetupParams = Pick<SearchParams,
+  "scale" | "backend" | "modality" | "axis" | "symptom" | "limit" | "category" | "blast_radius" | "step_overhead"
+> & {
+  exclude_blast_radius?: string | string[];
+  exclude_categories?: string | string[];
+  budget_mode?: typeof budgetModes[number];
+};
+
+export type Collection = "techniques" | "recipes" | "labs" | "playbooks";
 
 export interface CatalogStore {
+  readonly taxonomy: Taxonomy;
+  listIds(collection: Collection): string[];
   searchTechniques(params: SearchParams): { total: number; items: TechniqueCard[] };
   getTechnique(id: string): TechniqueDetail | null;
   recommendForSetup(params: SetupParams): {

@@ -26,6 +26,7 @@ export interface Taxonomy {
   scaling_verdicts: TaxonomyItem[];
   evidence_tiers: TaxonomyItem[];
   blast_radius: TaxonomyItem[];
+  step_overhead?: TaxonomyItem[];
   edge_relations: TaxonomyItem[];
   symptoms: TaxonomyItem[];
 }
@@ -143,6 +144,7 @@ export function createSchemas(tax: Taxonomy = loadTaxonomy()) {
     scaling_verdict: scalingVerdictEnum.default("untested-at-scale"),
     trades_off: z.array(axisEnum).default([]),
     blast_radius: blastRadiusEnum.optional(),
+    step_overhead: enumFrom(tax.step_overhead ?? [], "step_overhead").optional(),
     symptoms_addressed: z.array(symptomEnum).default([]),
     edges: EdgesSchema,
     observations: z.array(ObservationSchema).default([]),

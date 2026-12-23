@@ -9,7 +9,7 @@ modalities:
   - audio
   - multimodal
 era: 2021
-summary: "Encodes relative token distance directly inside Q and K dot products via orthogonal 2D plane rotations, scaled cleanly from 4K to 128K-1M+ contexts via high-base frequency scaling (ABF) and NTK-by-parts frequency interpolation (YaRN)."
+summary: "Rotates query and key pairs using position-dependent angles. Changing frequencies or attention temperature for longer contexts requires validation at short and long distances."
 optimizes:
   - downstream-inference
   - sample-efficiency
@@ -25,7 +25,8 @@ scale_regimes:
   - large
   - frontier
 scaling_verdict: scales-up
-trades_off: []
+trades_off: [systems-throughput]
+step_overhead: low
 blast_radius: local-module
 symptoms_addressed:
   - long-context-degradation
@@ -91,41 +92,46 @@ sources:
 
 ## Mechanism
 
-RoPE rotates adjacent feature pairs `(x_{2i}, x_{2i+1})` in `Q` and `K` by angle `m * theta_i`, where `theta_i = base^(-2i / d_head)` and `m` is token position. Because `R_m^T R_n = R_{n - m}`, the dot product `q_m · k_n` depends strictly on relative distance `n - m`.
-
-**Why naive `base = 10,000` fails past 8K:** Low-frequency dimensions complete less than one full cycle during 4K pre-training and extrapolate poorly when unseen distances appear. Modern pre-training solves this via:
-1. **ABF / Base Frequency Scaling (Llama 3 / Qwen):** Increase `base` from `10,000` → `500,000` or `1,000,000+` during long-context mid-training (or from step 0!).
-2. **YaRN (NTK-by-parts + Temperature):** Leaves high-frequency (local syntax) dimensions untouched, interpolates low-frequency (long-range) dimensions linearly, blends the middle smoothly, and scales `Q` and `K` by `mscale = sqrt(1 / t) = 0.1 * ln(s) + 1` (equivalently multiplying pre-softmax logits by `1 / t = (0.1 * ln(s) + 1)^2`, or dividing logits by temperature `t = 1 / (0.1 * ln(s) + 1)^2 < 1`) to preserve softmax entropy.
+Rotating query and key feature pairs at positions `m` and `n` makes the rotational part of the dot product depend on `n - m`. A larger base slows lower-frequency pairs. YaRN additionally adjusts frequency bands and attention temperature. The example implements plain interleaved RoPE with a configurable base.
 
 ## Minimal Clean-Room Pseudocode
 
 ```python
 import torch
 
-def build_rope_cache(seq_len: int, head_dim: int, base: float = 500_000.0, device="cuda"):
-    # CRITICAL: Always compute inv_freq and trig tables in FP32 (BF16 loses angle precision at >16K!)
-    inv_freq = 1.0 / (base ** (torch.arange(0, head_dim, 2, device=device, dtype=torch.float32) / head_dim))
-    pos = torch.arange(seq_len, device=device, dtype=torch.float32)
-    freqs = torch.outer(pos, inv_freq)  # [S, head_dim // 2]
-    return freqs.cos(), freqs.sin()
+def build_rope_cache(length, head_dim, base=10000.0, device=None):
+    if length < 1 or head_dim < 2 or head_dim % 2 or base <= 0:
+        raise ValueError("Expected a positive length, even rotary width and positive base")
+    pairs = torch.arange(0, head_dim, 2, device=device, dtype=torch.float32)
+    pos = torch.arange(length, device=device, dtype=torch.float32)
+    phase = torch.outer(pos, base ** (-pairs / head_dim))
+    return phase.cos(), phase.sin()
 
-def apply_rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
-    # x: [B, S, H, D]; rotate in FP32 or cast cos/sin cleanly
-    x1, x2 = x[..., ::2], x[..., 1::2]
-    c, s = cos[None, :x.size(1), None, :].to(x.dtype), sin[None, :x.size(1), None, :].to(x.dtype)
-    return torch.stack([x1 * c - x2 * s, x1 * s + x2 * c], dim=-1).flatten(-2)
+def apply_rope(x, cache, offset=0):
+    # [batch, sequence, heads, head_dim], consecutive positions
+    cos, sin = cache
+    end = offset + x.size(1)
+    if offset < 0 or end > len(cos) or x.size(-1) != 2 * cos.size(1):
+        raise ValueError("Rotary cache does not cover this input")
+    c, s = (table[None, offset:end, None, :].to(x.dtype) for table in cache)
+    a, b = x[..., ::2], x[..., 1::2]
+    return torch.stack((a * c - b * s, a * s + b * c), dim=-1).flatten(-2)
 ```
+
+## Practitioner Gotchas
+
+Precompute `cos` and `sin` once per device, base, scaling policy and rotary width. Share across layers and slice by position. Recomputing trigonometry each step wastes work. The two FP32 tables together cost `4 * length * head_dim` bytes. Build outside reduced-precision autocast and beware that `model.to(dtype=...)` also casts floating buffers. BF16 positions lose consecutive integers above 256.
+
+Apply to Q and K before attention. Offset new tokens by their actual cached length and never rotate cached keys twice. For packed batches with nonconsecutive positions gather by explicit position IDs and separately enforce document masks. Match the checkpoint's adjacent-pair or split-half convention.
 
 ## Hyperparameter Knobs & Safe Defaults
 
-- **FP32 frequency bug (notorious code-only pitfall!):** Computing `pos * inv_freq` in BF16 silently rounds position indices above `256` and destroys long-context retrieval beyond `8K–16K`. Always build `inv_freq`, `cos`, and `sin` in **FP32** (or FP64 for `>1M` contexts).
-- **Base `theta`:** Use `500_000` (for 128K target) or `1_000_000` (for 256K–1M target), OR start at `10_000` / `500_000` and step up with YaRN during staged context extension.
+Preserve pretrained frequencies initially. Rebuild tables and invalidate incompatible KV caches after a change. Test longer contexts alongside short-context loss. Increasing the base alone cannot guarantee retrieval at an arbitrary distance.
 
 ## 100-Step Smoke Test
 
-- Verify `pos` and `inv_freq` are `torch.float32` (never `bfloat16`), confirm `apply_rope` preserves vector norm (`||apply_rope(q)|| == ||q||` to `<1e-5`), and verify document-packed sequences reset position IDs to `0` at every document boundary!
+Check FP32 norm preservation for unscaled rotations and compare a suffix using `offset` with the same slice of a full rotation. Test a context just beyond the cached length and confirm it fails or rebuilds safely.
 
-## Tradeoffs, Failure Modes & Scale Behavior
+## When NOT to Use
 
-- **Interleaved vs split-half RoPE convention:** HuggingFace `rotate_half` splits `[0:D/2, D/2:D]` while original RoFormer/Llama pairs `(2i, 2i+1)`. Both are mathematically isomorphic during training from scratch, but mixing conventions when loading checkpoints silently destroys perplexity.
-- For multimodal 2D/3D inputs (images/video), extend via **M-RoPE** (partitioning head dims into temporal, height, and width rotary slices).
+Avoid changing a pretrained rotary convention without converting Q/K weights. If full tables exceed memory, build blocks by absolute position or use a fused implementation verified against this reference.

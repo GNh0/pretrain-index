@@ -19,6 +19,7 @@ scale_regimes:
   - small-mid
 scaling_verdict: untested-at-scale
 trades_off: []
+step_overhead: high-unless-fused
 blast_radius: optimizer-loop
 symptoms_addressed:
   - loss-spike

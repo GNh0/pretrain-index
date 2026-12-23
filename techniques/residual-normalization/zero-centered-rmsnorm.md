@@ -21,6 +21,7 @@ scale_regimes:
   - frontier
 scaling_verdict: scales-up
 trades_off: []
+step_overhead: low
 blast_radius: local-module
 symptoms_addressed:
   - loss-spike
@@ -46,17 +47,6 @@ observations:
     notes: "Also keeps RMS and affine multiplication in FP32 inside the Gemma reference norm module."
     source_url: "https://github.com/google/gemma_pytorch/blob/main/gemma/model.py"
     locator: "class RMSNorm (forward)"
-  - source_label: "Unsloth Gemma 3 Run & Fine-Tune Engineering Notes"
-    date: "2025-03"
-    scale:
-      params_total: "Gemma 3 (1B-27B)"
-      precision: "bf16"
-    outcome: positive
-    metric: "checkpoint_portability_gotcha"
-    delta: "Documented that naive weight loaders/converters missing the +1.0 unit offset immediately corrupt fine-tuning and inference losses"
-    notes: "Critical interop hazard when porting between custom kernels and HuggingFace/vLLM implementations."
-    source_url: "https://docs.unsloth.ai/models/gemma-3-how-to-run-and-fine-tune"
-    locator: "Architecture / compatibility notes"
 assumptions:
   relies_on:
     - "Standard decoupled weight decay pulls parameters toward 0; re-centering the identity gain at w=0 aligns regularization with identity scaling rather than layer death."
@@ -66,9 +56,6 @@ sources:
   - title: "google/gemma_pytorch — RMSNorm reference implementation"
     url: "https://github.com/google/gemma_pytorch/blob/main/gemma/model.py"
     kind: repository
-  - title: "Unsloth — Gemma 3 How to Run and Fine-Tune"
-    url: "https://docs.unsloth.ai/models/gemma-3-how-to-run-and-fine-tune"
-    kind: docs
 ---
 
 ## Problem & Motivation

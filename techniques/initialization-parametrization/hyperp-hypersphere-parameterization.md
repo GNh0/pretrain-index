@@ -24,6 +24,7 @@ scale_regimes:
   - frontier
 scaling_verdict: scales-up
 trades_off: []
+step_overhead: high-unless-fused
 blast_radius: optimizer-loop
 symptoms_addressed:
   - hp-transfer-failure

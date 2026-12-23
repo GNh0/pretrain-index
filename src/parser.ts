@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import YAML from "yaml";
+import { markdownFence } from "./markdown.ts";
 import {
   createSchemas,
   loadTaxonomy,
@@ -435,16 +436,14 @@ export function validateCorpus(rootDir: string = ROOT_DIR): { corpus: Corpus; er
   ];
   for (const entry of allMarkdownEntries) {
     const lines = entry.body.split(/\r?\n/);
-    let inFence = false;
+    let fence = "";
     let inDisplayMath = false;
     for (let idx = 0; idx < lines.length; idx++) {
       const line = lines[idx];
       const ln = idx + 1;
-      if (/^\s*```/.test(line)) {
-        inFence = !inFence;
-        continue;
-      }
-      if (inFence) continue;
+      const previousFence = fence;
+      fence = markdownFence(line, fence);
+      if (previousFence || fence) continue;
 
       const noCode = line.replace(/`[^`]*`/g, "");
       if (noCode.trim() === "$$") {
@@ -496,8 +495,8 @@ export function validateCorpus(rootDir: string = ROOT_DIR): { corpus: Corpus; er
         }
       }
     }
-    if (inFence) {
-      issues.push({ file: entry.relPath, severity: "error", field: "body", message: "unclosed fenced code block (```)" });
+    if (fence) {
+      issues.push({ file: entry.relPath, severity: "error", field: "body", message: `unclosed fenced code block (${fence})` });
     }
     if (inDisplayMath) {
       issues.push({ file: entry.relPath, severity: "error", field: "body", message: "unclosed display math block ($$)" });

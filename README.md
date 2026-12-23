@@ -8,9 +8,9 @@ A Markdown-first, agent-optimized index and lite-graph of foundation model pre-t
 
 ## Corpus Snapshot
 
-- **357** primary-source pre-training technique specs (clean-room prose, code-vs-paper gotchas, knobs, 100-step smoke tests, `hardware_backends` compatibility tags, **758** cited observations)
-- **1,470** typed lite-graph edges (`969 synergizes_with`, `276 evolved_from`, `137 requires`, `88 conflicts_with`) — `0` isolated nodes, `0` chronology inversions, `0` asymmetric conflicts
-- **25** frontier lab folders (`labs/<lab-id>/README.md` + **14** modular model sub-dossiers) tracking accelerator fleets (NVIDIA H100/H200/H800/GB200/GB300/Vera Rubin, Google TPU v4–v7 Ironwood & TPU 8t/8i, AWS Trainium1/2/3, AMD MI250X/MI300X, Microsoft Maia 200), interconnect topologies (InfiniBand, RoCEv2/MetaRoCE/Spectrum-X/HPN 7.0, 3D Torus ICI & Virgo DCN, NeuronLink-v2–v4, Slingshot), failure ops, and lab-specific pre-training alchemy through Dec 2026 across Google DeepMind, Anthropic, OpenAI, NVIDIA, Meta FAIR/MSL, DeepSeek, Moonshot Kimi, Prime Intellect, Hugging Face, Mistral, Zhipu GLM, MiniMax, Alibaba Qwen, xAI/SpaceXSI, ByteDance Seed, AllenAI OLMo, Apple, Microsoft, Cohere, Swiss AI, AWS, IBM, TII, Databricks, and Open Speedruns
+- **360** primary-source pre-training technique specs (clean-room prose, code-vs-paper gotchas, knobs, 100-step smoke tests, `hardware_backends` & `step_overhead` tags, **764** cited observations)
+- **1,480** typed lite-graph edges (`974 synergizes_with`, `281 evolved_from`, `137 requires`, `88 conflicts_with`) — `0` isolated nodes, `0` chronology inversions, `0` asymmetric conflicts
+- **25** frontier lab folders (`labs/<lab-id>/README.md` + **15** modular model sub-dossiers) tracking accelerator fleets (NVIDIA H100/H200/H800/GB200/GB300/Vera Rubin, Google TPU v4–v7 Ironwood & TPU 8t/8i, AWS Trainium1/2/3, AMD MI250X/MI300X, Microsoft Maia 200), interconnect topologies (InfiniBand, RoCEv2/MetaRoCE/Spectrum-X/HPN 7.0, 3D Torus ICI & Virgo DCN, NeuronLink-v2–v4, Slingshot), failure ops, and lab-specific pre-training alchemy through Dec 2026 across Google DeepMind, Anthropic, OpenAI, NVIDIA, Meta FAIR/MSL, DeepSeek, Moonshot Kimi, Prime Intellect, Hugging Face, Mistral, Zhipu GLM, MiniMax, Alibaba Qwen, xAI/SpaceXSI, ByteDance Seed, AllenAI OLMo, Apple, Microsoft, Cohere, Swiss AI, AWS, IBM, TII, Databricks, and Open Speedruns
 - **39** end-to-end composed milestone recipes (2017 Transformer & BERT through GPT-3, Chinchilla, PaLM, Llama 3/4, DeepSeek-V3/V3.2/V4, Qwen 3, Kimi K2/K3, Gemma 3/4, MiniMax-01/M2, GLM-4.5/5, Apertus, Nemotron-H/3, OLMo 2/3, SmolLM 3, modded-nanogpt 2026, SD3/Flux, Wan 2.1, HunyuanVideo, LTX-2, SolarWM, V-JEPA 2, DINOv3, Moshi, π0 VLA, ESM3, AlphaFold 3, Evo 2)
 - **14** symptom-driven triage & engineering playbooks
 - **17** active frontier open problems & expired-bottleneck hypotheses
@@ -20,7 +20,7 @@ A Markdown-first, agent-optimized index and lite-graph of foundation model pre-t
 
 Transparency about where information comes from and how reliable each claim is sits at the core of `pretrain-index`:
 
-- **Primary sources only:** Every technique (`357/357`), frontier lab dossier (`25/25`), and composed recipe cites verifiable, publicly accessible literature — peer-reviewed papers (`doi.org`, PMLR, USENIX), arXiv preprints and frontier technical reports (`arxiv.org`), and public open-source training codebases/logs (`github.com`, e.g., `KellerJordan/modded-nanogpt`, `karpathy/nanochat`, `ArcInstitute/evo2`, OLMo, DeepSeek, Meta, NVIDIA, Google DeepMind, Moonshot/Kimi, Prime Intellect, Physical Intelligence, Kyutai, Thinking Machines). See the complete auto-generated bibliography in [SOURCES.md](SOURCES.md) or browse interactively at [pretrainindex.org/#sources](https://pretrainindex.org/#sources).
+- **Primary sources only:** Every technique (`360/360`), frontier lab dossier (`25/25`), and composed recipe cites verifiable, publicly accessible literature — peer-reviewed papers (`doi.org`, PMLR, USENIX), arXiv preprints and frontier technical reports (`arxiv.org`), and public open-source training codebases/logs (`github.com`, e.g., `KellerJordan/modded-nanogpt`, `karpathy/nanochat`, `ArcInstitute/evo2`, OLMo, DeepSeek, Meta, NVIDIA, Google DeepMind, Moonshot/Kimi, Prime Intellect, Physical Intelligence, Kyutai, Thinking Machines). See the complete auto-generated bibliography in [SOURCES.md](SOURCES.md) or browse interactively at [pretrainindex.org/#sources](https://pretrainindex.org/#sources).
 - **Schema-enforced provenance:** Every empirical metric in `observations[]` is validated by [src/schema.ts](src/schema.ts) to require a valid `source_url` and a specific `locator` (`Table`, `Section`, `Fig.`, or `PR`).
 - **Honest epistemic tiers (`T1`–`T5`):** Claims are explicitly separated into replicated controlled ablations (`T1`), single controlled ablations (`T2`), unablated frontier production adoption (`T3`), practitioner lore (`T4`), and untested hypotheses (`T5`) so tribal knowledge is never disguised as controlled proof.
 - **How the initial corpus was compiled:** The v0.1 corpus was authored as clean-room original synthesis (CC0 1.0) using AI-assisted literature research grounded in primary sources, with zero copy-pasted paper text, zero NDA/proprietary material, and independent minimal pseudocode. Like any living technical reference, errors or stale verdicts can happen — if you spot a broken link, misattributed metric, or outdated scaling claim, please open a [Citation Audit issue](.github/ISSUE_TEMPLATE/broken-citation.md) or submit a PR.
@@ -61,7 +61,7 @@ npm run cli -- lab deepseek
 
 ### MCP Server (`stdio` & Remote Streamable HTTP)
 
-Exposes **14 read-only tools** (`get_manifest`, `search_techniques`, `recommend_for_setup`, `get_technique`, `check_stack`, `trace_lineage`, `diagnose_symptom`, `list_recipes`, `get_recipe`, `diff_recipes`, `list_playbooks`, `list_open_problems`, `list_labs`, `get_lab`) and **3 resources** (`manifest`, `agents-playbook`, `lite-graph`).
+Exposes **15 read-only tools** (`get_manifest`, `search_techniques`, `recommend_for_setup`, `get_technique`, `get_techniques_batch`, `check_stack`, `trace_lineage`, `diagnose_symptom`, `list_recipes`, `get_recipe`, `diff_recipes`, `list_playbooks`, `list_open_problems`, `list_labs`, `get_lab`) and **3 resources** (`manifest`, `agents-playbook`, `lite-graph`).
 
 Start discovery with a small page of compact cards. For example, call `search_techniques` with these arguments.
 
@@ -69,9 +69,11 @@ Start discovery with a small page of compact cards. For example, call `search_te
 {"q":"grouped query attention","scale":"tiny-speedrun","modality":"text","limit":5,"compact":true}
 ```
 
-Natural-language scale phrases influence ranking. An explicit `scale` restricts results to that regime. Use `get_manifest` for valid filter IDs. Both `search_techniques` and `recommend_for_setup` return full cards by default. With `compact: true`, they keep the summary, evidence tier, scaling verdict, scale regimes and backends while omitting edges and secondary fields. Recommendation reports still include stack checks. Fetch the full entry with `get_technique` before implementing a change.
+Natural-language scale phrases influence ranking. An explicit `scale` restricts results to that regime. Use `get_manifest` for valid filter IDs. Both `search_techniques` and `recommend_for_setup` return full cards by default. With `compact: true`, they keep the summary, evidence tier, scaling verdict, scale regimes, backends, edit scope, optimization goals, tradeoffs and any known step overhead. They omit graph edges. Recommendation reports still include stack checks. Fetch the full entry with `get_technique` before implementing a change.
 
-Both tools echo canonical arguments in `applied_filters` and record any aliases in `aliased_params`. They accept `scale_regime` for `scale`, `hardware_backend` for `backend` and `optimizes` for `axis`. Search also accepts `query` for `q`. Unknown keys and conflicting values return a tool error. Omit the search term to browse by filters alone.
+For selected Markdown sections, call `get_technique` with `{"id":"muon-optimizer","compact":true,"sections":["pseudocode","knobs","smoke_test"]}`. Use `get_techniques_batch` with `ids` for up to eight entries. Batch results default to compact and list suggestions for missing IDs separately.
+
+Search and recommendation tools echo canonical arguments in `applied_filters` and record any aliases in `aliased_params`. They accept `scale_regime` for `scale`, `hardware_backend` for `backend` and `optimizes` for `axis`. Search also accepts `query` for `q`. Accelerator names such as `L4` or `M3` and the scale shorthand `tiny` are expanded in `resolved_aliases`. Unknown keys and conflicting values return a tool error. Omit the search term to browse by filters alone.
 
 - **Local stdio:**
   ```json

@@ -20,6 +20,7 @@ scale_regimes:
   - frontier
 scaling_verdict: scales-up
 trades_off: []
+step_overhead: low
 blast_radius: local-module
 symptoms_addressed:
   - loss-spike
@@ -67,40 +68,38 @@ sources:
 
 ## Mechanism
 
-Standard Pre-LN applies normalization before each attention and FFN sub-layer so the main residual highway stays an identity path (`x_{l+1} = x_l + F(Norm(x_l))`), preventing vanishing gradients in deep networks without heavy warmup. RMSNorm further simplifies LayerNorm by omitting mean subtraction and scaling solely by the root-mean-square:
-
-```
-RMSNorm(x) = (x / sqrt(mean(x^2) + eps)) * gamma
-```
+Pre-LN computes `x + F(norm(x))`, preserving an identity gradient path. RMSNorm divides each token by the root of its mean square plus epsilon and applies a learned gain. Omitting mean subtraction reduces arithmetic but leaves common offsets intact.
 
 ## Minimal Clean-Room Pseudocode
 
 ```python
 import torch
-import torch.nn as nn
+from torch import nn
 
 class RMSNorm(nn.Module):
-    def __init__(self, dim: int, eps: float = 1e-6):
+    def __init__(self, dim, eps=1e-6):
         super().__init__()
         self.eps = eps
         self.weight = nn.Parameter(torch.ones(dim))
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # Always compute variance in FP32 to prevent BF16/FP16 underflow
-        x_fp32 = x.float()
-        normed = x_fp32 * torch.rsqrt(x_fp32.pow(2).mean(dim=-1, keepdim=True) + self.eps)
-        return (normed * self.weight.float()).to(x.dtype)
+    def forward(self, x):
+        xf = x.float()
+        inv = torch.rsqrt(xf.square().mean(dim=-1, keepdim=True) + self.eps)
+        return (xf * inv * self.weight.float()).to(x.dtype)
 ```
+
+## Practitioner Gotchas
+
+Cast before squaring to avoid FP16 overflow and accumulate in FP32. Set `eps` explicitly when comparing `nn.RMSNorm` implementations. The eager reference materializes FP32 activations. Check fused forward and backward parity before counting a throughput gain over LayerNorm. A feature-sharded hidden dimension needs a global sum of squares and count.
 
 ## Hyperparameter Knobs & Safe Defaults
 
-- `eps`: `1e-5` or `1e-6` (compute reduction in FP32 regardless of activation dtype).
-- Exclude 1D RMSNorm `weight` parameters from weight decay.
+Use one gain per hidden channel and try `eps=1e-6` or `1e-5`. Keep the gain out of matrix optimizers and typically exclude it from decay. Match any unit-offset convention during checkpoint conversion.
 
 ## 100-Step Smoke Test
 
-- Verify RMSNorm forward/backward runs in FP32 accumulation (`x.float()`) and check that initial sub-layer input RMS stays near `1.0` across all depths.
+Compare with `nn.RMSNorm` at matched epsilon and gain. Check finite zero-input gradients and near-unit output RMS when input mean square dominates epsilon and gain is one. Track residual RMS separately through depth.
 
-## Tradeoffs, Failure Modes & Scale Behavior
+## When NOT to Use
 
-- Pre-LN allows the residual stream variance to grow with depth `O(L)` in very deep models, which can cause attention logits or late-layer norms to drift; at `7B+`, pair with `qk-norm` or sandwich/post-sublayer normalization.
+Preserve LayerNorm when a pretrained block relies on centering. If residual or attention logits keep growing, inspect sublayer placement and Q/K scaling separately. Pre-LN cannot constrain the residual sum by itself.

@@ -24,6 +24,7 @@ scaling_verdict: untested-at-scale
 trades_off:
   - systems-throughput
   - compute-efficiency
+step_overhead: high-unless-fused
 blast_radius: optimizer-loop
 symptoms_addressed:
   - val-downstream-mismatch

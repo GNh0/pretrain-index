@@ -22,6 +22,7 @@ scale_regimes:
 scaling_verdict: regime-dependent
 trades_off:
   - stability
+step_overhead: low
 blast_radius: optimizer-loop
 symptoms_addressed:
   - oom-activation-memory

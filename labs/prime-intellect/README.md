@@ -7,6 +7,7 @@ last_verified: "2026-12-23"
 primary_accelerators: [NVIDIA H100, NVIDIA H200, NVIDIA B200]
 interconnects:
   - Public internet (INTELLECT-1)
+  - NVLink within INTELLECT-4 trainer nodes
   - NVLink and InfiniBand (Mega MoE benchmarks)
 flagship_models:
   - INTELLECT-1 (2024)
@@ -14,7 +15,7 @@ flagship_models:
   - INTELLECT-3 (2025)
   - INTELLECT-4 (2026)
   - INTELLECT-5-mini (2026)
-summary: Prime Intellect trained across independent sites with DiLoCo, built an asynchronous RL stack, then returned to pre-training from scratch with agents running experiments and coordinating cluster recovery.
+summary: Prime Intellect trained across independent sites with DiLoCo and post-trained INTELLECT-4 on DeepSeek-V4-Flash-Base using supervised fine-tuning and asynchronous RL. INTELLECT-5-mini returned to pre-training from scratch with agents running experiments and coordinating cluster recovery.
 hardware_fleet:
   - cluster_or_fleet: INTELLECT-1 volunteer and sponsored nodes
     accelerators: NVIDIA H100
@@ -32,9 +33,9 @@ hardware_fleet:
     evidence_tier: T3_production_adopted
   - cluster_or_fleet: INTELLECT-4 reinforcement learning
     accelerators: NVIDIA B200
-    scale: 456 GPUs
-    interconnect: Fabric unspecified in release
-    frameworks: [Model Factory, prime-rl]
+    scale: 456 GPUs (264 for inference and 192 for training)
+    interconnect: NVLink within trainer nodes, inter-node fabric unspecified
+    frameworks: [Model Factory, prime-rl, FSDP2, vLLM]
     models: [INTELLECT-4]
     evidence_tier: T3_production_adopted
   - cluster_or_fleet: INTELLECT-5-mini pre-training
@@ -52,6 +53,9 @@ signature_techniques:
   - autonomous-operator-and-research-agents
   - contamination-filtered-checkpoint-perplexity-eval
   - fused-distributed-load-balancing-moe-kernel
+  - on-grid-fp8-stochastic-rounding
+  - hybrid-sparse-context-parallelism
+  - flop-balanced-microbatch-packing
 recipes: []
 sources:
   - title: "INTELLECT-1 Technical Report"
@@ -72,6 +76,9 @@ sources:
   - title: "INTELLECT-4"
     url: https://www.primeintellect.ai/blog/intellect-4
     kind: blog
+  - title: INTELLECT-4 Technical Report
+    url: https://www.primeintellect.ai/papers/intellect-4.pdf
+    kind: report
   - title: "prime-rl: Async RL Training at Scale"
     url: https://github.com/PrimeIntellect-ai/prime-rl
     kind: repository
@@ -99,7 +106,8 @@ sources:
 ## Niche & Signature Pre-Training Techniques
 
 - **INTELLECT-2** moved distributed work to asynchronous reinforcement learning on QwQ-32B. In `prime-rl`, SHARDCAST distributed policy weights to rollout workers and TOPLOC checked their outputs.
-- **INTELLECT-3** used supervised fine-tuning and RL on the 106B GLM 4.5 Air base. **INTELLECT-4** used DeepSeek-V4-Flash as its base and trained for recursive tool use with Prime Agent. The 456 B200s above cover the RL phase. The separate `nano-rlm` harness illustrates persistent Python state and delegation to subagents.
+- **INTELLECT-3** used supervised fine-tuning and RL on the 106B GLM 4.5 Air base.
+- **[INTELLECT-4](models/intellect-4.md)** started from DeepSeek-V4-Flash-Base. Prime used stochastic rounding in MXFP8 SFT, then ran asynchronous RL for 1,130 steps over about 9.5 days. The trainer balanced sparse attention within nodes and assigned packs by estimated FLOPs across data ranks. The `nano-rlm` training harness taught persistent Python tool use and delegation for Prime Agent.
 - **INTELLECT-5-mini** returned to training from scratch. Three researchers worked with agents on a ladder of model sizes and token budgets. Agents implemented experiments, tuned controls and optimized most custom kernels. The [model dossier](models/intellect-5-mini.md) separates raw loss predictions from observed EMA matches on filtered UncheatableEval documents.
 - **Mega MoE** addresses a different bottleneck. After routing, the kernel shares hot experts across local GPUs while tokens can travel between nodes. Prime measured this on layer replays with DeepSeek-V4-Flash routing. Those benchmarks establish neither adoption nor speedup in INTELLECT-5-mini.
 
@@ -109,4 +117,4 @@ In `prime-diloco`, heartbeats let the global group resize independently of local
 
 ## Disclosure Boundaries
 
-The run descriptions are first-party production reports. Public RL frameworks and agent harnesses document capabilities, but do not identify the pre-training runtime or operator implementation. Prime announced a forthcoming technical report. The announcement leaves the detailed architecture, optimizer, corpus mixture, cluster fabric and weight release schedule open.
+The INTELLECT-4 report documents post-training and intra-node communication. Its multi-node Mega MoE benchmarks do not establish the RL cluster's external fabric. For INTELLECT-5-mini, public RL frameworks and agent harnesses do not identify the pre-training runtime or operator implementation. Prime announced a forthcoming report for that model. The announcement leaves the detailed architecture, optimizer, corpus mixture, cluster fabric and weight release schedule open.
