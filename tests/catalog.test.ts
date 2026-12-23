@@ -7,7 +7,7 @@ import { buildCatalog, WORKER_BUNDLE_PATH } from "../src/build.ts";
 import { CatalogDB } from "../src/db.ts";
 import { createBundleAssetProvider, MemoryCatalogStore, type WorkerBundle } from "../src/memory-store.ts";
 import { createNodeAssetProvider } from "../src/node-assets.ts";
-import { resolveHardwareBackend } from "../src/search-scoring.ts";
+import { resolveHardwareBackend, toCard } from "../src/search-scoring.ts";
 import { sliceMarkdownSections } from "../src/markdown.ts";
 import { validateCorpus } from "../src/parser.ts";
 import { createSchemas, loadTaxonomy } from "../src/schema.ts";
@@ -160,6 +160,37 @@ describe("pretrain-index corpus & engine", () => {
     }
   });
 
+  it("publishes sparse outcome counts across stores, JSONL and compact MCP cards", async () => {
+    const expected = { positive: 2, mixed: 1 };
+    const id = "wsd-schedule";
+    const meta = db.getTechnique(id)!;
+    assert.equal(meta.observations.at(-1)?.outcome, "mixed");
+    assert.match(meta.observations.at(-1)!.source_url, /v0\.7\.0\/v070-mixed-dev-results\.csv$/);
+    assert.ok(!("observation_outcomes" in toCard({ ...meta, observations: [] })));
+    const rows = bundle.staticAssets.indexJsonl.trim().split("\n").map(line => JSON.parse(line));
+    for (const store of [db, memStore]) {
+      const cards = store.searchTechniques({ limit: 1000 }).items;
+      const byId = new Map(cards.map(t => [t.id, t]));
+      assert.equal(rows.length, cards.length);
+      for (const row of rows) {
+        const card = byId.get(row.id)!;
+        assert.deepEqual(row.observation_outcomes, card.observation_outcomes);
+        const counts = Object.values(card.observation_outcomes ?? {});
+        assert.ok(counts.every(n => n > 0));
+        assert.equal(counts.reduce((a, b) => a + b, 0), card.observation_count);
+      }
+      assert.deepEqual(byId.get(id)?.observation_outcomes, expected);
+      const call = mcpClient(createApp(store, createBundleAssetProvider(bundle)));
+      const search = await call("search_techniques", { q: id, compact: true, limit: 1 });
+      const rec = await call("recommend_for_setup", { category: "schedules-batching", compact: true, limit: 25 });
+      for (const card of [search.items[0], rec.recommendations.find(t => t.id === id)]) {
+        assert.equal(card.id, id);
+        assert.deepEqual(card.observation_outcomes, expected);
+        assert.ok(!("edges" in card));
+      }
+    }
+  });
+
   it("resolves accelerator names without guessing unknown backends", () => {
     for (const { id } of loadTaxonomy().hardware_backends) {
       assert.deepEqual(resolveHardwareBackend(id), { id });
@@ -274,9 +305,12 @@ describe("pretrain-index corpus & engine", () => {
     const source = readFileSync("src/search-scoring.ts", "utf8");
     assert.doesNotMatch(source, /^\s*import\s+(?!type\b)|\b(?:require|import)\s*\(/m);
     assert.doesNotMatch(bundle.staticAssets.web["search-scoring.js"].content, /\bnode:|^\s*import\b/m);
-    const { TechniqueIndex } = await import("../.generated/static/search-scoring.js");
+    const { TechniqueIndex, toCard: browserCard } = await import("../.generated/static/search-scoring.js");
+    assert.deepEqual(browserCard(db.getTechnique("wsd-schedule")!).observation_outcomes, { positive: 2, mixed: 1 });
     const extra = JSON.parse(readFileSync(".generated/static/search-text.json", "utf8"));
     const browser = new TechniqueIndex(memStore.searchTechniques({ limit: 1000 }).items, (id: string) => extra[id]);
+    const setup = { diverse_categories: true, exclude_ids: ["wsd-schedule"], scale: "tiny-speedrun" };
+    assert.deepEqual(browser.recommendForSetup(setup), db.recommendForSetup(setup));
     for (const [q, first] of [
       ["muon optimizer short training", "muon-optimizer"],
       ["untied embeddings head", "embedding-untie-and-sparse-row-updates"],
@@ -365,6 +399,29 @@ describe("pretrain-index corpus & engine", () => {
     assert.deepEqual(small.items.map(t => t.id), ["filter-probe-0", "filter-probe-1"]);
     assert.deepEqual(large.items.map(t => t.id), ["filter-probe-1", "filter-probe-0"]);
     assert.deepEqual(store.searchTechniques({ q: "small scale filter-probe", scale: "large" }).items, large.items.slice(0, 1));
+  });
+
+  it("diversifies by accepted primary categories and rechecks deferred conflicts in rank order", () => {
+    const base = bundle.techniques[0];
+    const techniques = ["a", "b", "c", "d", "e", "f"].map((id, i) => ({
+      ...base,
+      meta: {
+        ...base.meta, id, name: id, category: i < 3 || i === 5 ? "optimizers" : "schedules-batching",
+        secondary_categories: ["optimizers", "schedules-batching"],
+        edges: { ...base.meta.edges, conflicts_with: id === "d" ? ["a"] : id === "e" ? ["b"] : [] },
+      },
+    }));
+    const store = new MemoryCatalogStore({ ...bundle, techniques, edges: [] });
+    const ranked = (diverse_categories?: boolean, exclude_ids?: string | string[]) =>
+      store.recommendForSetup({ limit: 3, diverse_categories, exclude_ids });
+    assert.deepEqual(ranked().stack_check.checked_ids, ["a", "b", "c"]);
+    assert.deepEqual(ranked(false).recommendations, ranked().recommendations);
+    const result = ranked(true);
+    assert.deepEqual(result.stack_check.checked_ids, ["a", "e", "c"]);
+    assert.deepEqual(result.skipped_conflicts, [{ id: "d", conflicts_with: ["a"] }, { id: "b", conflicts_with: ["e"] }]);
+    assert.deepEqual(result.stack_check.conflicts, []);
+    assert.deepEqual(ranked(true, "a").stack_check.checked_ids, ["b", "d", "c"]);
+    assert.deepEqual(ranked(true, ["a", "b"]).stack_check.checked_ids, ["c", "d", "e"]);
   });
 
   it("penalizes scale mismatches, skips conflicts and fills remaining slots", () => {
@@ -478,6 +535,69 @@ describe("pretrain-index corpus & engine", () => {
       await call(search, { scale_regime: "tinyish" }, /Unknown scale.*tiny-speedrun/);
       await call(recommend, { scale_regime: "tiny-speedrun", hardware: "RTX 3090", params: 12000000, duration_s: 300 },
         /Unrecognized.*hardware.*params.*duration_s/);
+    }
+  });
+
+  it("excludes previous picks, diversifies and canonicalizes budgets through REST and MCP", async () => {
+    const exclude_ids = db.recommendForSetup({ limit: 3, budget_mode: "wall-clock" }).stack_check.checked_ids;
+    const filters = { exclude_ids, diverse_categories: true, limit: 6, budget_mode: "wall-clock" as const };
+    const expected = db.recommendForSetup(filters);
+    assert.equal(new Set(expected.recommendations.map(t => t.category)).size, filters.limit);
+    assert.ok(expected.recommendations.every(t => !exclude_ids.includes(t.id)));
+    assert.deepEqual(expected.stack_check.conflicts, []);
+    for (const app of [createApp(db, createNodeAssetProvider()), createApp(memStore, createBundleAssetProvider(bundle))]) {
+      const call = mcpClient(app);
+      for (const budget_mode of ["fixed-wallclock", "fixed_wall_clock", "fixed-wall-clock", "wallclock"]) {
+        const report = await call("recommend_for_setup", { ...filters, budget_mode });
+        assert.deepEqual(report, { ...expected, applied_filters: filters, resolved_aliases: { budget_mode: budget_mode + " -> wall-clock" } });
+      }
+      const first = await call("recommend_for_setup", { exclude_ids: exclude_ids[0], limit: 1, budget_mode: "wall-clock" });
+      assert.deepEqual(first.stack_check.checked_ids, [exclude_ids[1]]);
+      await call("recommend_for_setup", { budget_mode: "free" }, /Unknown budget_mode/);
+      const url = "/api/v1/recommend?limit=6&budget_mode=fixed-wallclock&exclude_ids=" + exclude_ids.slice(0, 2).join(",")
+        + "&exclude_ids=" + exclude_ids[2] + "&diverse_categories=";
+      for (const value of ["true", "1", "false", "0"]) {
+        const report = await (await app.request(url + value)).json();
+        const diverse_categories = value === "true" || value === "1";
+        assert.deepEqual(report, { ...db.recommendForSetup({ ...filters, diverse_categories }),
+          resolved_aliases: { budget_mode: "fixed-wallclock -> wall-clock" } });
+      }
+      assert.equal((await app.request(url + "maybe")).status, 400);
+    }
+  });
+
+  it("accepts compact stack aliases and warns once for verdict or coverage mismatches", async () => {
+    const ids = ["muon-optimizer", "multi-token-prediction", "gated-attention"];
+    const expected = db.checkStack(ids, "cuda-ampere-ada", "tiny-speedrun");
+    assert.deepEqual(expected, memStore.checkStack(ids, "cuda-ampere-ada", "tiny-speedrun"));
+    assert.deepEqual(expected.scale_warnings.map(w => w.id), ids.slice(1));
+    assert.ok(expected.scale_warnings.every(w => w.requested_scale === "tiny-speedrun" && w.reason?.includes("tiny-speedrun")));
+    assert.match(expected.scale_warnings[0].reason!, /large-scale-only/);
+    assert.match(expected.scale_warnings[1].reason!, /coverage/);
+    assert.deepEqual(db.checkStack(ids).scale_warnings, []);
+    const small = ["absolute-sinusoidal-and-learned-pe"];
+    assert.equal(db.checkStack(small).scale_warnings.length, 1);
+    for (const scale of ["large", "frontier"]) {
+      const warnings = db.checkStack(small, undefined, scale).scale_warnings;
+      assert.equal(warnings.length, 1);
+      assert.equal(warnings[0].requested_scale, scale);
+      assert.match(warnings[0].reason!, /small-scale-only/);
+    }
+    for (const app of [createApp(db, createNodeAssetProvider()), createApp(memStore, createBundleAssetProvider(bundle))]) {
+      const call = mcpClient(app);
+      const args = { hardware: "L4", compact: true, scale: "tiny" };
+      const resolved_aliases = { backend: "L4 -> cuda-ampere-ada", scale: "tiny -> tiny-speedrun" };
+      const aliased_params = { hardware: "backend", technique: "ids" };
+      const single = await call("check_stack", { ...args, technique: "muon-optimizer" });
+      assert.deepEqual(single, { ...db.checkStack([ids[0]], "cuda-ampere-ada", "tiny-speedrun"), resolved_aliases, aliased_params });
+      const report = await call("check_stack", { ...args, technique: ids });
+      assert.deepEqual(report, { ...expected, resolved_aliases, aliased_params });
+      await call("check_stack", { ...args, ids, technique: "other" }, /Conflicting/);
+      await call("check_stack", { ...args, ids, hardware_backend: "tpu" }, /Conflicting/);
+      await call("check_stack", { ids, scale: "small" }, /Unknown scale/);
+      const url = "/api/v1/graph/check?ids=" + ids.join(",") + "&backend=L4&scale=";
+      assert.deepEqual(await (await app.request(url + "tiny")).json(), { ...expected, resolved_aliases });
+      assert.equal((await app.request(url + "small")).status, 400);
     }
   });
 

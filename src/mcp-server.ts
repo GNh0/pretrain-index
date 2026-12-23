@@ -1,9 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { normalizeFilters } from "./filters.ts";
+import { normalizeFilters, type FilterInput } from "./filters.ts";
 import { notFound, suggestIds, techniqueView } from "./retrieval.ts";
-import { budgetModes, type CatalogStore, type SearchParams, type SetupParams, type StaticAssetProvider, type TechniqueCard } from "./store.ts";
+import type { CatalogStore, StaticAssetProvider, TechniqueCard } from "./store.ts";
 
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
@@ -51,7 +51,7 @@ const setupFields = {
 const searchText = z.string().trim()
   .refine(value => /[\p{L}\p{N}]/u.test(value), "Supply a search term or omit q to browse")
   .optional();
-const aliases = { query: "q", scale_regime: "scale", hardware_backend: "backend", optimizes: "axis" } as const;
+const aliases = { query: "q", scale_regime: "scale", hardware_backend: "backend", hardware: "backend", optimizes: "axis" } as const;
 
 function retrievalSchema<T extends z.ZodRawShape>(shape: T) {
   return z.object(shape, {
@@ -63,7 +63,7 @@ function retrievalSchema<T extends z.ZodRawShape>(shape: T) {
   }).strict();
 }
 
-function retrievalParams(args: SearchParams & SetupParams & Partial<Record<keyof typeof aliases, string>>, store: CatalogStore) {
+function retrievalParams(args: FilterInput & Partial<Record<keyof typeof aliases, string>>, store: CatalogStore) {
   const filters = { ...args };
   const mapped: Record<string, string> = {};
   for (const alias of Object.keys(aliases) as (keyof typeof aliases)[]) {
@@ -95,6 +95,7 @@ function compactCard(t: TechniqueCard) {
   return {
     id, name, category, era, summary, evidence_tier, scaling_verdict, scale_regimes, hardware_backends,
     blast_radius: t.blast_radius, optimizes: t.optimizes, trades_off: t.trades_off,
+    ...(t.observation_outcomes && { observation_outcomes: t.observation_outcomes }),
     ...(t.step_overhead && t.step_overhead !== "unspecified" && { step_overhead: t.step_overhead }),
   };
 }
@@ -102,7 +103,7 @@ function compactCard(t: TechniqueCard) {
 export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvider): McpServer {
   const server = new McpServer({
     name: "pretrain-index",
-    version: "0.7.0",
+    version: "0.7.1",
   });
 
   // --- Tools ---
@@ -207,19 +208,30 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
         techniques: techniqueIds.optional().describe("Alias for ids"),
         backend,
         hardware_backend,
+        hardware: filterValue.describe("Alias for backend"),
+        technique: idList.describe("Single technique ID or list of IDs, alias for ids"),
+        scale: setupFields.scale,
+        scale_regime: setupFields.scale_regime,
+        compact: z.boolean().optional().describe("Accepted for compatibility. Stack reports are already compact."),
       }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ ids, techniques, ...args }) => {
-      const selected = ids ?? techniques;
-      if (!selected) return errorResult('Supply "ids" or its alias "techniques".');
-      if (ids && techniques && (ids.length !== techniques.length || ids.some((id, i) => id !== techniques[i]))) {
-        return errorResult('Conflicting arguments "ids" and "techniques". Send only "ids".');
+    async ({ ids, techniques, technique, compact, ...args }) => {
+      const alternatives = { techniques, technique: typeof technique === "string" ? [technique] : technique };
+      const selected = ids ?? techniques ?? alternatives.technique;
+      if (!selected) return errorResult('Supply "ids", "techniques" or "technique".');
+      const mapped: Record<string, string> = {};
+      for (const [alias, values] of Object.entries(alternatives)) {
+        if (!values) continue;
+        if (selected.length !== values.length || selected.some((id, i) => id !== values[i])) {
+          return errorResult(`Conflicting arguments "${ids ? "ids" : "techniques"}" and "${alias}". Send only "ids".`);
+        }
+        mapped[alias] = "ids";
       }
       const { applied_filters, aliased_params, ...info } = retrievalParams(args, store);
-      const mapped = { ...aliased_params, ...(techniques && { techniques: "ids" }) };
+      Object.assign(mapped, aliased_params);
       return jsonResult({
-        ...store.checkStack(selected, applied_filters.backend), ...info,
+        ...store.checkStack(selected, applied_filters.backend, applied_filters.scale), ...info,
         ...(Object.keys(mapped).length > 0 && { aliased_params: mapped }),
       });
     },
@@ -379,9 +391,11 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
         ...setupFields,
         category: idList.describe("Include any primary or secondary category ID"),
         exclude_categories: idList.describe("Exclude matching category IDs"),
+        exclude_ids: idList.describe("Skip technique IDs already tried by this or another agent"),
+        diverse_categories: z.boolean().optional().describe("Pick one per primary category first, then fill in rank order (default false)"),
         blast_radius: idList.describe("Allowed edit scopes, e.g. config-only, local-module, optimizer-loop"),
         exclude_blast_radius: idList.describe("Disallowed edit scopes, e.g. data-pipeline or distributed-kernel"),
-        budget_mode: z.enum(budgetModes).optional().describe("Balanced by default. Wall-clock penalizes throughput costs."),
+        budget_mode: filterValue.describe("balanced (default), wall-clock (also fixed-wallclock) or isoflop. Wall-clock penalizes throughput costs."),
         limit: z.number().int().min(1).max(25).optional().describe("Number of recommendations (default 10)"),
       }),
       annotations: READ_ONLY_ANNOTATIONS,

@@ -7,7 +7,6 @@ import { CatalogDB } from "./db.ts";
 import { validateCorpus } from "./parser.ts";
 import { FilterError, normalizeFilters, parseSelection } from "./filters.ts";
 import { notFound } from "./retrieval.ts";
-import { budgetModes } from "./store.ts";
 
 const CLI_OPTIONS = {
   help: { type: "boolean", short: "h", default: false },
@@ -15,6 +14,8 @@ const CLI_OPTIONS = {
   backend: { type: "string" },
   category: { type: "string", multiple: true },
   "exclude-categories": { type: "string", multiple: true },
+  "exclude-ids": { type: "string", multiple: true },
+  "diverse-categories": { type: "boolean" },
   "blast-radius": { type: "string", multiple: true },
   "exclude-blast-radius": { type: "string", multiple: true },
   "step-overhead": { type: "string" },
@@ -67,9 +68,10 @@ Usage:
     [--blast-radius ID] [--step-overhead ID]
   pretrain-index get <id> [--json]
   pretrain-index diagnose <symptom> [--scale S] [--json]
-  pretrain-index check-stack <id1> [id2 ...] [--backend B] [--json]
+  pretrain-index check-stack <id1> [id2 ...] [--backend B] [--scale S] [--json]
   pretrain-index recommend [--scale S] [--backend B] [--modality M] [--axis A] [--symptom Y] [--limit N] [--json]
     [--category IDs] [--exclude-categories IDs] [--blast-radius IDs] [--exclude-blast-radius IDs]
+    [--exclude-ids IDs] [--diverse-categories]
     [--step-overhead ID] [--budget-mode balanced|wall-clock|isoflop]
     Use commas or repeat a flag for multiple IDs. Backends accept IDs or accelerator names.
   pretrain-index lineage <id> [--json]
@@ -111,11 +113,6 @@ if (cmd === "manifest") {
 
 const db = new CatalogDB(DB_PATH);
 try {
-  const rawBudget = flags["budget-mode"];
-  const budget_mode = budgetModes.find(mode => mode === rawBudget);
-  if (rawBudget !== undefined && !budget_mode) {
-    throw new FilterError(`Invalid --budget-mode "${rawBudget}". Choose one of ${budgetModes.join(", ")}.`);
-  }
   const { applied_filters: setup, ...info } = normalizeFilters({
     backend: flags.backend,
     category: flags.category && parseSelection(flags.category),
@@ -123,7 +120,9 @@ try {
     step_overhead: flags["step-overhead"],
     ...(cmd === "search" && { tier: flags.tier, verdict: flags.verdict }),
     ...(cmd === "recommend" && {
-      budget_mode,
+      budget_mode: flags["budget-mode"],
+      exclude_ids: flags["exclude-ids"] && parseSelection(flags["exclude-ids"]),
+      diverse_categories: flags["diverse-categories"],
       exclude_blast_radius: flags["exclude-blast-radius"] && parseSelection(flags["exclude-blast-radius"]),
       exclude_categories: flags["exclude-categories"] && parseSelection(flags["exclude-categories"]),
     }),
@@ -199,7 +198,7 @@ try {
     }
   } else if (cmd === "check-stack") {
     const ids = positionals.flatMap((a) => a.split(",")).filter(Boolean);
-    const res = db.checkStack(ids, setup.backend);
+    const res = db.checkStack(ids, setup.backend, setup.scale);
     console.log(JSON.stringify({ ...res, ...info }, null, 2));
   } else if (cmd === "lineage") {
     const id = positionals[0];

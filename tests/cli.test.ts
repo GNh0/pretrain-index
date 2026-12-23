@@ -158,12 +158,38 @@ describe("pretrain-index CLI argument parsing", () => {
     }
   });
 
+  it("surfaces mixed observations and supports parallel exploration with comma-separated and repeated exclusions", () => {
+    const search = runCliJson<{ items: TechniqueCard[] }>(["search", "wsd-schedule", "--json", "--limit=1"]);
+    assert.deepEqual(search.items[0].observation_outcomes, { positive: 2, mixed: 1 });
+    const args = ["recommend", "--json", "--limit=5", "--budget-mode=fixed-wallclock", "--diverse-categories"];
+    const first = runCliJson<{ recommendations: TechniqueCard[] }>(args);
+    const excluded = first.recommendations.slice(0, 3).map(t => t.id);
+    const next = runCliJson<{ setup: SetupParams; recommendations: TechniqueCard[]; resolved_aliases: Record<string, string> }>([
+      ...args, "--exclude-ids", excluded.slice(0, 2).join(","), "--exclude-ids=" + excluded[2],
+    ]);
+    assert.deepEqual(next.setup.exclude_ids, excluded);
+    assert.equal(next.setup.diverse_categories, true);
+    assert.equal(next.setup.budget_mode, "wall-clock");
+    assert.equal(next.resolved_aliases.budget_mode, "fixed-wallclock -> wall-clock");
+    assert.equal(new Set(next.recommendations.map(t => t.category)).size, 5);
+    assert.ok(next.recommendations.every(t => !excluded.includes(t.id)));
+  });
+
+  it("passes canonical scale and backend to check-stack", () => {
+    const result = runCliJson<{ scale_warnings: { id: string; requested_scale: string }[]; resolved_aliases: Record<string, string> }>([
+      "check-stack", "muon-optimizer,multi-token-prediction", "--scale=tiny", "--backend=L4", "--json",
+    ]);
+    assert.deepEqual(result.resolved_aliases, { backend: "L4 -> cuda-ampere-ada", scale: "tiny -> tiny-speedrun" });
+    assert.deepEqual(result.scale_warnings.map(w => [w.id, w.requested_scale]), [["multi-token-prediction", "tiny-speedrun"]]);
+  });
+
   it("reports invalid filter values without treating them as portable or unfiltered", () => {
     for (const [args, expected] of [
       [["search", "--backend=banana-gpu"], /Unknown backend.*cuda-ampere-ada/],
       [["recommend", "--budget-mode=invalid"], /balanced, wall-clock, isoflop/],
       [["recommend", "--exclude-blast-radius=local-module,invalid"], /Unknown exclude_blast_radius/],
       [["recommend", "--scale=small"], /tiny-speedrun \(<500M\).*frontier \(100B\+\)/],
+      [["check-stack", "muon-optimizer", "--scale=small"], /Unknown scale/],
       [["search", "--step-overhead=fast"], /Unknown step_overhead/],
     ] as const) {
       const result = runCli([...args]);

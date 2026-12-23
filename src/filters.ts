@@ -1,6 +1,6 @@
 import type { Taxonomy } from "./schema.ts";
 import { resolveHardwareBackend } from "./search-scoring.ts";
-import type { SearchParams, SetupParams } from "./store.ts";
+import { budgetModes, type SearchParams, type SetupParams } from "./store.ts";
 
 const taxonomyFields = {
   backend: "hardware_backends", scale: "scale_regimes", modality: "modalities",
@@ -21,9 +21,22 @@ export function parseSelection(value: string | string[]) {
   return ids.length === 1 ? ids[0] : ids;
 }
 
-export function normalizeFilters(input: SearchParams & SetupParams, taxonomy: Taxonomy) {
-  const applied_filters = { ...input };
+export type FilterInput = SearchParams & Omit<SetupParams, "budget_mode"> & { budget_mode?: string };
+
+export function normalizeFilters(input: FilterInput, taxonomy: Taxonomy) {
+  const { budget_mode, ...rest } = input;
+  const applied_filters: SearchParams & SetupParams = { ...rest };
   const resolved: Record<string, string> = {};
+
+  if (budget_mode !== undefined) {
+    const value = budget_mode.trim();
+    const lower = value.toLowerCase();
+    const mode = /^(?:fixed[-_ ]?)?wall[-_ ]?clock$/.test(lower)
+      ? "wall-clock" : budgetModes.find(id => id === lower);
+    if (!mode) throw new FilterError(`Unknown budget_mode "${value}". Choose one of ${budgetModes.join(", ")}.`);
+    applied_filters.budget_mode = mode;
+    if (mode !== lower) resolved.budget_mode = `${value} -> ${mode}`;
+  }
 
   function canonical(key: keyof typeof taxonomyFields, raw: string) {
     const value = raw.trim();

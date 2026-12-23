@@ -5,7 +5,7 @@ import { handleMcpHttpRequest } from "./mcp-server.ts";
 import { HTTPException } from "hono/http-exception";
 import { FilterError, normalizeFilters, parseList, parseSelection } from "./filters.ts";
 import { notFound, techniqueView } from "./retrieval.ts";
-import { budgetModes, type CatalogStore, type StaticAssetProvider } from "./store.ts";
+import type { CatalogStore, StaticAssetProvider } from "./store.ts";
 
 const AnyObjectSchema = z.record(z.string(), z.any());
 const ErrorSchema = z.object({ error: z.string() });
@@ -135,7 +135,10 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
         exclude_blast_radius: selection,
         category: selection,
         exclude_categories: selection,
-        budget_mode: z.enum(budgetModes).optional().openapi({ description: "Defaults to balanced. Wall-clock penalizes throughput costs." }),
+        exclude_ids: selection.openapi({ description: "Technique IDs to skip, comma-separated or repeated" }),
+        diverse_categories: z.enum(["true", "false", "1", "0"]).transform(v => v === "true" || v === "1").optional()
+          .openapi({ description: "Prefer distinct primary categories before filling remaining slots" }),
+        budget_mode: z.string().optional().openapi({ description: "balanced (default), wall-clock (also fixed-wallclock) or isoflop" }),
         scale: z.string().optional(),
         modality: z.string().optional(),
         axis: z.string().optional(),
@@ -198,6 +201,7 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
     request: {
       query: z.object({
         backend,
+        scale: z.string().optional().openapi({ description: "Warn about scale mismatches", example: "tiny-speedrun" }),
         ids: z.string().openapi({
           description: "Comma-separated list of technique IDs",
           example: "muon-optimizer,qk-norm,fp8-blockwise-training",
@@ -214,13 +218,13 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
   });
 
   app.openapi(checkStackRoute, (c) => {
-    const { ids, backend } = c.req.valid("query");
+    const { ids, ...args } = c.req.valid("query");
     const selected = ids
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    const { applied_filters, ...info } = filters({ backend });
-    return c.json({ ...db.checkStack(selected, applied_filters.backend), ...info }, 200);
+    const { applied_filters, ...info } = filters(args);
+    return c.json({ ...db.checkStack(selected, applied_filters.backend, applied_filters.scale), ...info }, 200);
   });
 
   const lineageRoute = createRoute({

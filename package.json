@@ -1,6 +1,6 @@
 {
   "name": "pretrain-index",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "A Markdown-first, agent-optimized index and lite-graph of foundation model pre-training techniques across all eras, scales, and modalities.",
   "type": "module",
   "license": "CC0-1.0",

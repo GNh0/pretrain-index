@@ -11,7 +11,7 @@ Use progressive disclosure: fetch the manifest or compact index first, then read
 - `npm run cli -- recommend --scale tiny-speedrun --backend apple-mlx --modality text --blast-radius config-only,local-module --budget-mode wall-clock`
 - `npm run cli -- get <id>`
 - `npm run cli -- diagnose <symptom>` (e.g. `loss-spike`, `logit-explosion`, `moe-router-collapse`, `fp8-fp4-underflow-nan`)
-- `npm run cli -- check-stack <id1,id2,id3> --backend tpu` (checks `requires` and `conflicts_with` edges in the lite-graph)
+- `npm run cli -- check-stack <id1,id2,id3> --backend tpu --scale large` (checks prerequisites, conflicts and scale compatibility)
 - `npm run cli -- lineage <id>` (walks `evolved_from` / `evolved_into` history)
 - `npm run cli -- diff-recipes <recipe-a> <recipe-b>`
 - `npm run cli -- labs [query] --accelerator TPU` and `npm run cli -- lab <lab-id>`
@@ -21,6 +21,8 @@ Use progressive disclosure: fetch the manifest or compact index first, then read
 - For MCP discovery, call `search_techniques` with `{"q":"grouped query attention","scale":"tiny-speedrun","limit":5,"compact":true}`. Check `applied_filters` and use `get_technique` for details. `recommend_for_setup` also supports `compact: true`. Use backend IDs from `get_manifest`.
 - Use `get_techniques_batch` with 1–8 IDs for compact details. Both detail tools accept `sections` such as `["pseudocode","knobs","smoke_test"]` and return `available_sections`.
 - Scope recommendations with `blast_radius`, `exclude_blast_radius`, `category` or `exclude_categories`. Use `budget_mode=wall-clock` to downrank costly steps. Search and recommend accept `step_overhead` (`zero`, `low`, `moderate`, `high-unless-fused`). Unrated entries do not match an explicit cost filter.
+- Use `exclude_ids` to skip trials already covered by other agents and `diverse_categories=true` to try one per primary category before filling remaining slots (CLI `--exclude-ids`, `--diverse-categories`).
+- Check `observation_outcomes` on compact cards for mixed or negative results before relying on a synergy. Counts omit zero outcomes and the field is absent when there are no observations.
 - `POST /mcp` — Stateless Streamable HTTP Model Context Protocol server (15 tools + 3 resources; also available over local stdio via `npm run mcp`)
 - `GET /AGENTS.md` — this file
 - `GET /llms.txt` — compact routing guide

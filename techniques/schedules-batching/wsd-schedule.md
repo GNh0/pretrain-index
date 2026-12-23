@@ -57,12 +57,31 @@ observations:
     notes: "Multiple independent annealing branches can be launched from the same stable checkpoint and averaged (model souping)."
     source_url: "https://arxiv.org/abs/2501.00656"
     locator: "Section 4"
+  - source_label: "INTELLECT-4 v0.7.0 paired study (Pair 5B: WSD on top of Muon, 10.8M byte GPT)"
+    date: "2026-12-23"
+    scale:
+      params_total: "10.8M"
+      seq_len: 256
+      precision: "bf16"
+      hardware: "1x NVIDIA L4 (300s fixed wall-clock)"
+    outcome: "mixed"
+    metric: "mixed_dev_bpb_and_uncheatable_eval_holdout_bpb"
+    delta: "Search seed 30005 improved mixed dev BPB 2.528 to 2.481 (-0.047) switching from cosine to WSD (85% stable, 15% 1-sqrt cooldown to 0.05 floor) on top of Muon, but fresh-seed replays reversed on both seeds: mixed dev 2.578 vs 2.664 (seed 40051) and 2.577 vs 2.689 (seed 40052); UncheatableEval holdout 2.846 vs 2.899 and 2.844 vs 2.913 (cosine beat WSD by ~0.061 BPB)."
+    notes: "Demonstrates that the synergizes_with muon-optimizer edge is horizon- and seed-sensitive on short fixed-wall-clock tiny runs; verify schedule swaps on fresh seeds before keeping."
+    source_url: "https://github.com/Sudhendra/pretrain-index/releases/download/v0.7.0/v070-mixed-dev-results.csv"
+    locator: "Pair 5, B4 vs B5 (seed 30005) and final-40051/40052 B vs B-remove"
 sources:
   - title: "MiniCPM: Unveiling the Potential of Small Language Models with Scalable Training Strategies"
     url: "https://arxiv.org/abs/2404.06395"
     kind: paper
   - title: "2 OLMo 2 Furious"
     url: "https://arxiv.org/abs/2501.00656"
+    kind: report
+  - title: "INTELLECT-4 v0.7.0 paired study results (CSV)"
+    url: "https://github.com/Sudhendra/pretrain-index/releases/download/v0.7.0/v070-mixed-dev-results.csv"
+    kind: report
+  - title: "INTELLECT-4 v0.7.0 paired study summary"
+    url: "https://github.com/Sudhendra/pretrain-index/releases/download/v0.7.0/v070-mixed-dev-summary.md"
     kind: report
 ---
 
@@ -104,3 +123,4 @@ With 5 warmup, 75 stable and 20 decay updates, check the peak at indices 4 and 7
 ## When NOT to Use
 
 Skip a long plateau when the budget leaves too few updates for cooldown. Compare completed tails before ranking WSD against a cosine run.
+The `synergizes_with: [muon-optimizer]` edge depends on the training horizon, so verify the swap on fresh seeds for short fixed-time runs.

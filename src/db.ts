@@ -105,8 +105,8 @@ export class CatalogDB implements CatalogStore {
     };
   }
 
-  checkStack(ids: string[], backend?: string) {
-    return this.techniques.checkStack(ids, backend);
+  checkStack(ids: string[], backend?: string, scale?: string) {
+    return this.techniques.checkStack(ids, backend, scale);
   }
 
   traceLineage(id: string) {

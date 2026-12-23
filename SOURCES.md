@@ -12,7 +12,7 @@ Every technique and empirical observation in `pretrain-index` is grounded in pub
 | Host | Canonical Sources |
 |---|---:|
 | `arxiv.org` | 634 |
-| `github.com` | 118 |
+| `github.com` | 120 |
 | `huggingface.co` | 99 |
 | `doi.org` | 50 |
 | `openai.com` | 35 |
@@ -68,9 +68,9 @@ Every technique and empirical observation in `pretrain-index` is grounded in pub
 | `thinkingmachines.ai` | 1 |
 | `tiiuae.github.io` | 1 |
 | `tridao.me` | 1 |
-| **Total** | **1119** |
+| **Total** | **1121** |
 
-## All 1119 Canonical Sources
+## All 1121 Canonical Sources
 
 | Source | Kind | Cited In |
 |---|---|---|
@@ -975,6 +975,8 @@ Every technique and empirical observation in `pretrain-index` is grounded in pub
 | [IBM Granite GitHub Organization](https://github.com/ibm-granite) | `repository` | [`lab:ibm-research`](labs/ibm-research/README.md) |
 | [ibm-granite/granite-4.1-language-models](https://github.com/ibm-granite/granite-4.1-language-models) | `repository` | [`lab:ibm-research`](labs/ibm-research/README.md) |
 | [ibm-granite/granite-4.2-language-models](https://github.com/ibm-granite/granite-4.2-language-models) | `repository` | [`lab:ibm-research`](labs/ibm-research/README.md) |
+| [INTELLECT-4 v0.7.0 paired study (Pair 5B: WSD on top of Muon, 10.8M byte GPT)](https://github.com/Sudhendra/pretrain-index/releases/download/v0.7.0/v070-mixed-dev-results.csv) | `report` | [`wsd-schedule`](techniques/schedules-batching/wsd-schedule.md) |
+| [INTELLECT-4 v0.7.0 paired study summary](https://github.com/Sudhendra/pretrain-index/releases/download/v0.7.0/v070-mixed-dev-summary.md) | `report` | [`wsd-schedule`](techniques/schedules-batching/wsd-schedule.md) |
 | [kron_torch / psgd_torch LLM pretraining implementations](https://github.com/evanatyourservice/kron_torch) | `repository` | [`psgd-kron-lie-group-preconditioner`](techniques/optimizers/psgd-kron-lie-group-preconditioner.md) |
 | [Llama 4 Model Card (meta-llama/llama-models)](https://github.com/meta-llama/llama-models/blob/main/models/llama4/MODEL_CARD.md) | `repository` | [`lab:meta-fair`](labs/meta-fair/README.md) |
 | [llm-jepa Reference Code](https://github.com/rbalestr-lab/llm-jepa) | `repository` | [`llm-jepa-and-concept-lm-objectives`](techniques/objectives-losses/llm-jepa-and-concept-lm-objectives.md) |

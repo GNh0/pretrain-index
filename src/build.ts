@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { validateCorpus } from "./parser.ts";
 import { loadTaxonomy, ROOT_DIR } from "./schema.ts";
+import { toCard } from "./search-scoring.ts";
 
 export const GENERATED_DIR = resolve(ROOT_DIR, ".generated");
 export const STATIC_DIR = resolve(GENERATED_DIR, "static");
@@ -328,23 +329,8 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
 
       indexLines.push(
         JSON.stringify({
-          id: m.id,
-          name: m.name,
-          category: m.category,
-          era: m.era,
-          summary: m.summary,
-          modalities: m.modalities,
-          hardware_backends: m.hardware_backends,
-          optimizes: m.optimizes,
-          trades_off: m.trades_off,
-          scale_regimes: m.scale_regimes,
-          scaling_verdict: m.scaling_verdict,
-          evidence_tier: m.evidence_tier,
+          ...toCard(m),
           blast_radius: m.blast_radius ?? null,
-          step_overhead: m.step_overhead,
-          symptoms_addressed: m.symptoms_addressed,
-          edges: m.edges,
-          observation_count: m.observations.length,
           path: entry.relPath,
         }),
       );
@@ -511,8 +497,8 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
 - [Lite-Graph JSON](/api/v1/graph.json): Full typed adjacency list (requires, synergizes_with, conflicts_with, evolved_from).
 - [Search API](/api/v1/techniques): Ranked alias search + multi-facet filter (backend, category, modality, scale, axis, tier, symptom).
 - [Frontier Labs & Hardware Fleets](/api/v1/labs): Lab-by-lab pre-training dossiers, accelerator topologies, interconnects, and signature techniques.
-- [Recommend a stack](/api/v1/recommend): Filter by scale, backend, modality, axis, symptom, category, blast_radius and step_overhead. Use budget_mode=wall-clock to favor lower step costs.
-- [Stack Conflict Check](/api/v1/graph/check): Check proposed technique combinations for conflicts & missing prerequisites.
+- [Recommend a stack](/api/v1/recommend): Filter by scale, backend, modality, axis, symptom, category, blast_radius and step_overhead. Use budget_mode=wall-clock to favor lower step costs. Skip prior trials with exclude_ids and explore distinct categories first with diverse_categories=true.
+- [Stack Conflict Check](/api/v1/graph/check): Check for conflicts and missing prerequisites. Pass scale and backend to flag mismatches.
 - [Symptom Diagnosis](/api/v1/diagnose/loss-spike): Ranked interventions & playbooks for live training failures.
 - [Recipe Diff](/api/v1/recipes): Compare composed training stacks across eras and scales.
 `;

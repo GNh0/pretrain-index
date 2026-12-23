@@ -17,6 +17,9 @@ on:
 jobs:
   mirror-codeberg:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: mirror-codeberg
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout full git history
@@ -45,9 +48,10 @@ jobs:
           printf '%s\n' "$CODEBERG_DEPLOY_KEY" > ~/.ssh/codeberg_deploy_key
           chmod 600 ~/.ssh/codeberg_deploy_key
           ssh-keyscan -H codeberg.org >> ~/.ssh/known_hosts
+          git fetch origin +refs/heads/main:refs/remotes/origin/main --tags
           GIT_SSH_COMMAND="ssh -i ~/.ssh/codeberg_deploy_key -o IdentitiesOnly=yes" \
             git push --force git@codeberg.org:Sudhendra/pretrain-index.git \
-            refs/heads/main:refs/heads/main --tags
+            refs/remotes/origin/main:refs/heads/main --tags
 
   sync-huggingface:
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.sync_hf)

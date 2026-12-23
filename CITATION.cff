@@ -6,7 +6,7 @@ authors:
   - given-names: Sudhendra
     family-names: Kambhamettu
     alias: Sudhendra
-version: "0.7.0"
+version: "0.7.1"
 date-released: "2026-12-23"
 doi: "10.5281/zenodo.25500092"
 identifiers:

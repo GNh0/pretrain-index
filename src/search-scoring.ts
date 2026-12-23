@@ -128,6 +128,10 @@ export function supportsBackend(tags: string[], backend?: string) {
 }
 
 export function toCard(m: TechniqueFrontmatter): TechniqueCard {
+  const outcomes: NonNullable<TechniqueCard["observation_outcomes"]> = {};
+  for (const { outcome } of m.observations) {
+    outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
+  }
   return {
     id: m.id, name: m.name, category: m.category, era: m.era, summary: m.summary,
     evidence_tier: m.evidence_tier, scaling_verdict: m.scaling_verdict,
@@ -136,6 +140,7 @@ export function toCard(m: TechniqueFrontmatter): TechniqueCard {
     secondary_categories: m.secondary_categories, hardware_backends: m.hardware_backends,
     optimizes: m.optimizes, trades_off: m.trades_off, scale_regimes: m.scale_regimes,
     symptoms_addressed: m.symptoms_addressed, observation_count: m.observations.length, edges: m.edges,
+    ...(m.observations.length > 0 && { observation_outcomes: outcomes }),
   };
 }
 
@@ -188,6 +193,16 @@ function selections(value?: string | string[]) {
 
 function tier(t: TechniqueCard) { return Number(t.evidence_tier[1]); }
 function scales(t: TechniqueCard) { return Number(t.scaling_verdict === "scales-up"); }
+function scaleMismatch(t: TechniqueCard, scale?: string) {
+  if (!scale) return;
+  if (((scale === "large" || scale === "frontier") && t.scaling_verdict === "small-scale-only")
+    || (scale === "tiny-speedrun" && t.scaling_verdict === "large-scale-only")) {
+    return `The ${t.scaling_verdict} verdict conflicts with the requested scale ${scale}.`;
+  }
+  if (t.scale_regimes.length && !t.scale_regimes.includes(scale)) {
+    return `No documented coverage for ${scale}. Listed regimes include ${t.scale_regimes.join(", ")}.`;
+  }
+}
 function compareNames(a: TechniqueCard, b: TechniqueCard) {
   return a.name.localeCompare(b.name, "en") || a.id.localeCompare(b.id, "en");
 }
@@ -210,12 +225,13 @@ export class TechniqueIndex {
   private filter(p: SearchParams & SetupParams) {
     const categories = selections(p.category);
     const excluded = selections(p.exclude_categories);
+    const excludedIds = new Set(selections(p.exclude_ids));
     const scopes = selections(p.blast_radius);
     const excludedScopes = selections(p.exclude_blast_radius);
     const hasCategory = (t: TechniqueCard, id: string) => t.category === id || t.secondary_categories.includes(id);
     const modality = p.modality?.toLowerCase();
     return this.cards.filter(t =>
-      supportsBackend(t.hardware_backends, p.backend)
+      !excludedIds.has(t.id) && supportsBackend(t.hardware_backends, p.backend)
       && (!categories.length || categories.some(id => hasCategory(t, id)))
       && !excluded.some(id => hasCategory(t, id))
       && (!modality || t.modalities.includes(modality) || t.modalities.includes("modality-agnostic"))
@@ -303,8 +319,7 @@ export class TechniqueIndex {
     const setup = { ...params, limit, budget_mode: params.budget_mode ?? "balanced" };
     const scale = params.scale?.toLowerCase();
     const rank = (t: TechniqueCard) => {
-      const mismatch = ((scale === "large" || scale === "frontier") && t.scaling_verdict === "small-scale-only")
-        || (scale === "tiny-speedrun" && t.scaling_verdict === "large-scale-only");
+      const mismatch = scaleMismatch(t, scale);
       // One evidence tier of penalty, applied once even when both signals agree.
       const costly = t.trades_off.includes("systems-throughput") || t.step_overhead === "high-unless-fused";
       const penalty = setup.budget_mode === "wall-clock" && costly ? 2 : 0;
@@ -313,19 +328,33 @@ export class TechniqueIndex {
     const candidates = this.filter(setup).sort((a, b) =>
       rank(a) - rank(b) || b.observation_count - a.observation_count || compareNames(a, b));
     const recommendations: TechniqueCard[] = [];
-    const skipped_conflicts = [];
-    for (const t of candidates) {
+    const skipped_conflicts: Array<{ id: string; conflicts_with: string[] }> = [];
+    const categories = new Set<string>();
+    const deferred: TechniqueCard[] = [];
+    function consider(t: TechniqueCard) {
       const conflicts_with = recommendations.filter(p =>
         p.edges.conflicts_with.includes(t.id) || t.edges.conflicts_with.includes(p.id)).map(p => p.id);
       if (conflicts_with.length) skipped_conflicts.push({ id: t.id, conflicts_with });
-      else recommendations.push(t);
+      else {
+        recommendations.push(t);
+        categories.add(t.category);
+      }
+    }
+    for (const t of candidates) {
+      if (setup.diverse_categories && categories.has(t.category)) deferred.push(t);
+      else consider(t);
       if (recommendations.length === limit) break;
     }
-    const stack_check = this.checkStack(recommendations.map(t => t.id), params.backend);
+    // Preserve rank order and check against the entire first pass, including later picks.
+    for (const t of deferred) {
+      if (recommendations.length === limit) break;
+      consider(t);
+    }
+    const stack_check = this.checkStack(recommendations.map(t => t.id), params.backend, scale);
     return { setup, recommendations, stack_check, skipped_conflicts };
   }
 
-  checkStack(ids: string[], backend?: string): ReturnType<CatalogStore["checkStack"]> {
+  checkStack(ids: string[], backend?: string, scale?: string): ReturnType<CatalogStore["checkStack"]> {
     const unique = [...new Set(ids.map(id => id.trim()).filter(Boolean))];
     const checked_ids = unique.filter(id => this.byId.has(id));
     const unknown_ids = unique.filter(id => !this.byId.has(id));
@@ -355,8 +384,12 @@ export class TechniqueIndex {
           missing_prerequisites.push({ technique: id, requires, requires_name: dst.name });
         }
       }
-      if (["small-scale-only", "untested-at-scale"].includes(t.scaling_verdict) || tier(t) >= 4) {
-        scale_warnings.push({ id, verdict: t.scaling_verdict, evidence_tier: t.evidence_tier });
+      const reason = scaleMismatch(t, scale);
+      if (reason || ["small-scale-only", "untested-at-scale"].includes(t.scaling_verdict) || tier(t) >= 4) {
+        scale_warnings.push({
+          id, verdict: t.scaling_verdict, evidence_tier: t.evidence_tier,
+          ...(reason && { requested_scale: scale, reason }),
+        });
       }
       if (backend && !supportsBackend(t.hardware_backends, backend)) {
         backend_warnings.push({

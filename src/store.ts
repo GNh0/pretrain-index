@@ -26,6 +26,7 @@ export interface TechniqueCard {
   scale_regimes: string[];
   symptoms_addressed: string[];
   observation_count: number;
+  observation_outcomes?: Partial<Record<TechniqueFrontmatter["observations"][number]["outcome"], number>>;
   edges: TechniqueFrontmatter["edges"];
 }
 
@@ -63,6 +64,8 @@ export type SetupParams = Pick<SearchParams,
 > & {
   exclude_blast_radius?: string | string[];
   exclude_categories?: string | string[];
+  exclude_ids?: string | string[];
+  diverse_categories?: boolean;
   budget_mode?: typeof budgetModes[number];
 };
 
@@ -79,14 +82,14 @@ export interface CatalogStore {
     stack_check: ReturnType<CatalogStore["checkStack"]>;
     skipped_conflicts: Array<{ id: string; conflicts_with: string[] }>;
   };
-  checkStack(ids: string[], backend?: string): {
+  checkStack(ids: string[], backend?: string, scale?: string): {
     backend_warnings: Array<{ id: string; required_backends: string[]; requested_backend: string; reason: string }>;
     checked_ids: string[];
     unknown_ids: string[];
     conflicts: Array<{ a: string; b: string; direction: string }>;
     missing_prerequisites: Array<{ technique: string; requires: string; requires_name: string }>;
     active_synergies: Array<{ a: string; b: string }>;
-    scale_warnings: Array<{ id: string; verdict: string; evidence_tier: string }>;
+    scale_warnings: Array<{ id: string; verdict: string; evidence_tier: string; requested_scale?: string; reason?: string }>;
   };
   traceLineage(id: string): Record<string, unknown> | null;
   diagnoseSymptom(
