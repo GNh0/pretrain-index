@@ -418,7 +418,7 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
     openapi: "3.1.0",
     info: {
       title: "pretrain-index API",
-      version: "0.6.0",
+      version: "0.6.1",
       description:
         "Read-only ranked full-text + lite-graph API and stateless Streamable HTTP MCP server (/mcp) for foundation model pre-training techniques across all eras, scales, and modalities.",
     },

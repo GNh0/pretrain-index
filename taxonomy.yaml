@@ -1,7 +1,7 @@
 # Canonical Taxonomy for pretrain-index
 # Single source of truth used by validator, SQLite/graph compiler, API, and UI.
 
-version: "0.6.0"
+version: "0.6.1"
 
 pillars:
   - id: data
