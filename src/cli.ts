@@ -14,16 +14,27 @@ function getFlag(name: string): string | undefined {
   return args[idx + 1];
 }
 
+function positionals() {
+  const values = [];
+  for (let i = 1; i < args.length; i++) {
+    if (args[i] === "--json") continue;
+    if (args[i].startsWith("--")) i++;
+    else values.push(args[i]);
+  }
+  return values;
+}
+
 const asJson = args.includes("--json");
 
 function printHelp() {
   console.log(`pretrain-index CLI — agent-optimized pre-training lookup & lite-graph tool
 
 Usage:
-  pretrain-index search [query] [--category C] [--modality M] [--scale S] [--axis A] [--tier T] [--symptom Y] [--json]
+  pretrain-index search [query] [--backend B] [--category C] [--modality M] [--scale S] [--axis A] [--tier T] [--symptom Y] [--json]
   pretrain-index get <id> [--json]
   pretrain-index diagnose <symptom> [--scale S] [--json]
-  pretrain-index check-stack <id1> <id2> [...] [--json]
+  pretrain-index check-stack <id1> [id2 ...] [--backend B] [--json]
+  pretrain-index recommend [--scale S] [--backend B] [--modality M] [--axis A] [--symptom Y] [--limit N] [--json]
   pretrain-index lineage <id> [--json]
   pretrain-index diff-recipes <recipe-a> <recipe-b> [--json]
   pretrain-index labs [query] [--accelerator A] [--openness O] [--json]
@@ -63,19 +74,26 @@ if (cmd === "manifest") {
 
 const db = new CatalogDB(DB_PATH);
 try {
-  if (cmd === "search") {
-    const positional = args.slice(1).filter((a, i, arr) => !a.startsWith("--") && (i === 0 || !arr[i - 1].startsWith("--")));
+  const setup = {
+    backend: getFlag("backend"),
+    modality: getFlag("modality"),
+    scale: getFlag("scale"),
+    axis: getFlag("axis"),
+    symptom: getFlag("symptom"),
+    limit: getFlag("limit") ? Number(getFlag("limit")) : undefined,
+  };
+  if (cmd === "recommend") {
+    console.log(JSON.stringify(db.recommendForSetup(setup), null, 2));
+  } else if (cmd === "search") {
+    const positional = positionals();
     const q = positional.join(" ").trim() || undefined;
     const res = db.searchTechniques({
       q,
       category: getFlag("category"),
-      modality: getFlag("modality"),
-      scale: getFlag("scale"),
-      axis: getFlag("axis"),
+      ...setup,
+      offset: Number(getFlag("offset") ?? 0),
       tier: getFlag("tier"),
       verdict: getFlag("verdict"),
-      symptom: getFlag("symptom"),
-      limit: Number(getFlag("limit") ?? 25),
     });
     if (asJson) {
       console.log(JSON.stringify(res, null, 2));
@@ -83,7 +101,7 @@ try {
       console.log(`Found ${res.total} technique(s):\n`);
       for (const t of res.items) {
         const tierShort = t.evidence_tier.split("_")[0];
-        console.log(`- ${t.id}  [${t.era} | ${tierShort} | ${t.scaling_verdict} | ${t.category}]`);
+        console.log(`- ${t.id}  [${t.era} | ${tierShort} | ${t.scaling_verdict} | ${t.category} | ${t.hardware_backends.join(", ")}]`);
         console.log(`  ${t.name} — ${t.summary}`);
       }
     }
@@ -100,6 +118,7 @@ try {
     } else {
       console.log(`# ${item.name} (${item.id})`);
       console.log(`Category: ${item.category} | Era: ${item.era} | Tier: ${item.evidence_tier} | Verdict: ${item.scaling_verdict}`);
+      console.log(`Backends: ${item.hardware_backends.join(", ")}`);
       console.log(`Modalities: ${item.modalities.join(", ")} | Optimizes: ${item.optimizes.join(", ")}`);
       console.log(`\n${item.summary}\n`);
       if (item.neighborhood.outgoing.length || item.neighborhood.incoming.length) {
@@ -126,12 +145,10 @@ try {
       }
     }
   } else if (cmd === "check-stack") {
-    const ids = args
-      .slice(1)
-      .filter((a) => !a.startsWith("--"))
+    const ids = positionals()
       .flatMap((a) => a.split(","))
       .filter(Boolean);
-    const res = db.checkStack(ids);
+    const res = db.checkStack(ids, setup.backend);
     console.log(JSON.stringify(res, null, 2));
   } else if (cmd === "lineage") {
     const id = args[1];
@@ -152,7 +169,7 @@ try {
     }
     console.log(JSON.stringify(res, null, 2));
   } else if (cmd === "labs") {
-    const positional = args.slice(1).filter((a, i, arr) => !a.startsWith("--") && (i === 0 || !arr[i - 1].startsWith("--")));
+    const positional = positionals();
     const q = positional.join(" ").trim() || undefined;
     const labs = db.listLabs({ q, accelerator: getFlag("accelerator"), openness: getFlag("openness") });
     if (asJson) {

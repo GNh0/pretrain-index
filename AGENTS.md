@@ -7,26 +7,28 @@
 Use progressive disclosure: fetch the manifest or compact index first, then read only the full techniques you need.
 
 ### Local repo (zero server required)
-- `npm run cli -- search "<query>" --scale tiny-speedrun --axis compute-efficiency`
+- `npm run cli -- search "<query>" --scale tiny-speedrun --axis compute-efficiency --backend apple-mlx`
+- `npm run cli -- recommend --scale tiny-speedrun --backend apple-mlx --modality text`
 - `npm run cli -- get <id>`
 - `npm run cli -- diagnose <symptom>` (e.g. `loss-spike`, `logit-explosion`, `moe-router-collapse`, `fp8-fp4-underflow-nan`)
-- `npm run cli -- check-stack <id1,id2,id3>` (checks `requires` and `conflicts_with` edges in the lite-graph)
+- `npm run cli -- check-stack <id1,id2,id3> --backend tpu` (checks `requires` and `conflicts_with` edges in the lite-graph)
 - `npm run cli -- lineage <id>` (walks `evolved_from` / `evolved_into` history)
 - `npm run cli -- diff-recipes <recipe-a> <recipe-b>`
 - `npm run cli -- labs [query] --accelerator TPU` and `npm run cli -- lab <lab-id>`
 - Or grep directly in `techniques/`, `recipes/`, `labs/`, `playbooks/`, `open-problems/`.
 
 ### HTTP API, MCP & Static Fast-Paths (when server or Worker is running)
-- `POST /mcp` — Stateless Streamable HTTP Model Context Protocol server (13 tools + 3 resources; also available over local stdio via `npm run mcp`)
+- `POST /mcp` — Stateless Streamable HTTP Model Context Protocol server (14 tools + 3 resources; also available over local stdio via `npm run mcp`)
 - `GET /AGENTS.md` — this file
 - `GET /llms.txt` — compact routing guide
 - `GET /docs/` — interactive Scalar OpenAPI 3.1 reference
 - `GET /api/v1/manifest.json` — full taxonomy, categories, scale buckets, symptoms, counts (<3 KB)
 - `GET /api/v1/index.jsonl` — 1-line-per-technique compact JSONL for bulk agent scanning
 - `GET /api/v1/graph.json` — full lite-graph adjacency list (`requires`, `synergizes_with`, `conflicts_with`, `evolved_from`)
-- `GET /api/v1/techniques?q=...&category=...&modality=...&scale=...&axis=...&tier=...&symptom=...`
+- `GET /api/v1/techniques?q=...&category=...&modality=...&scale=...&axis=...&tier=...&symptom=...&backend=...`
+- `GET /api/v1/recommend?scale=...&backend=...&modality=...&axis=...&symptom=...&limit=10` — conflict-free suggestions with a stack check (up to 25). Inspect missing prerequisites before use.
 - `GET /api/v1/techniques/:id` — full technique entry + parsed metadata + 1-hop graph neighborhood
-- `GET /api/v1/graph/check?ids=a,b,c` — validate a proposed stack for missing prerequisites and conflicts
+- `GET /api/v1/graph/check?ids=a,b,c&backend=apple-mlx` — validate a proposed stack for missing prerequisites and conflicts
 - `GET /api/v1/graph/lineage/:id` — full upstream/downstream evolutionary lineage
 - `GET /api/v1/diagnose/:symptom` — ranked interventions + matching playbooks
 - `GET /api/v1/recipes` and `GET /api/v1/recipes/diff?a=...&b=...`
@@ -60,6 +62,8 @@ One file per entry. Never hand-edit generated files or central source indexes (t
 2. Copy `templates/technique.md` to `techniques/<category>/<kebab-case-id>.md`.
 3. Fill the **8 required YAML fields**: `id`, `name`, `category`, `modalities`, `era`, `summary`, `optimizes`, `evidence_tier`.
 4. Add optional fields where known (`scale_regimes`, `scaling_verdict`, `trades_off`, `blast_radius`, `symptoms_addressed`, `edges`, `observations`, `assumptions`, `sources`). Use honest uncertainty rather than guessing.
+   - Optional `hardware_backends` defaults to `[hardware-agnostic]`. Use a nonempty list of IDs from `taxonomy.yaml`. Entries are alternatives. Keep the portable tag alongside documented ports for portable methods. For specialized kernels or cluster techniques, list only supported paths. Check the entry for chip-specific limits.
+   - Every backend accepts portable entries. CUDA Hopper/Blackwell also accepts Ampere/Ada, and CUDA multi-node accepts both CUDA families. Select `hardware-agnostic` for portable entries alone.
 5. Write original clean-room prose and independent pseudocode (CC0). Do not copy-paste paper text or proprietary code.
 6. Every reported number in `observations[]` MUST include a `source_url` and `locator` (e.g., `Table 3`, `Section 4.2`, `PR #412`, or `self-run`). Never invent metrics, dates, or attributions.
 7. Run `npm run check && npm test` (`validate` + `build` + `tsc` + test suite). Fix every reported error until exit code is `0`.

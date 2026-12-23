@@ -56,6 +56,7 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
   });
 
   // --- OpenAPI Routes ---
+  const backend = z.string().optional().openapi({ description: "Hardware backend ID from the manifest", example: "apple-mlx" });
   const searchRoute = createRoute({
     method: "get",
     path: "/api/v1/techniques",
@@ -66,6 +67,7 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
     request: {
       query: z.object({
         q: z.string().optional().openapi({ description: "Full-text search query", example: "logit explosion" }),
+        backend,
         category: z.string().optional().openapi({ example: "attention-mechanisms" }),
         modality: z.string().optional().openapi({ example: "text" }),
         scale: z.string().optional().openapi({ description: "Scale regime id", example: "frontier" }),
@@ -102,6 +104,30 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
     return c.json(result, 200);
   });
 
+  const recommendRoute = createRoute({
+    method: "get",
+    path: "/api/v1/recommend",
+    tags: ["Techniques"],
+    summary: "Recommend a conflict-free stack and report any missing prerequisites",
+    request: {
+      query: z.object({
+        backend,
+        scale: z.string().optional(),
+        modality: z.string().optional(),
+        axis: z.string().optional(),
+        symptom: z.string().optional(),
+        limit: z.coerce.number().int().min(1).max(25).optional(),
+      }),
+    },
+    responses: {
+      200: {
+        description: "Setup, ranked recommendations, stack check and skipped conflicts",
+        content: { "application/json": { schema: AnyObjectSchema } },
+      },
+    },
+  });
+  app.openapi(recommendRoute, c => c.json(db.recommendForSetup(c.req.valid("query")), 200));
+
   const getTechRoute = createRoute({
     method: "get",
     path: "/api/v1/techniques/{id}",
@@ -133,9 +159,10 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
     method: "get",
     path: "/api/v1/graph/check",
     tags: ["Lite-Graph"],
-    summary: "Check a proposed technique stack for conflicts, missing prerequisites, synergies, and scale warnings",
+    summary: "Check a proposed technique stack for conflicts, missing prerequisites, synergies, scale and backend warnings",
     request: {
       query: z.object({
+        backend,
         ids: z.string().openapi({
           description: "Comma-separated list of technique IDs",
           example: "muon-optimizer,qk-norm,fp8-blockwise-training",
@@ -151,12 +178,12 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
   });
 
   app.openapi(checkStackRoute, (c) => {
-    const { ids } = c.req.valid("query");
+    const { ids, backend } = c.req.valid("query");
     const list = ids
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    return c.json(db.checkStack(list), 200);
+    return c.json(db.checkStack(list, backend), 200);
   });
 
   const lineageRoute = createRoute({
@@ -391,9 +418,9 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
     openapi: "3.1.0",
     info: {
       title: "pretrain-index API",
-      version: "0.5.1",
+      version: "0.6.0",
       description:
-        "Read-only, sub-10ms full-text + lite-graph API and stateless Streamable HTTP MCP server (/mcp) for foundation model pre-training techniques across all eras, scales, and modalities.",
+        "Read-only ranked full-text + lite-graph API and stateless Streamable HTTP MCP server (/mcp) for foundation model pre-training techniques across all eras, scales, and modalities.",
     },
     servers: [{ url: "/" }],
   });
@@ -470,10 +497,17 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
   app.get("/docs/", docsHandler);
 
   // --- Static Vanilla Workbench UI ---
+  // Mirror Pages collection snapshots when running the standalone Node or Worker app.
+  app.get("/static/v1/techniques.json", c => c.json(db.searchTechniques({ limit: 1000 })));
+  app.get("/static/v1/labs.json", c => c.json({ items: db.listLabs() }));
+  app.get("/static/v1/sources.json", c => c.json({ items: db.listSources() }));
+
   const staticRoutes: Record<string, string> = {
     "/": "index.html",
     "/index.html": "index.html",
     "/styles.css": "styles.css",
+    "/search-scoring.js": "search-scoring.js",
+    "/static/v1/search-text.json": "search-text.json",
     "/app.js": "app.js",
     "/favicon.svg": "favicon.svg",
     "/og.png": "og.png",

@@ -9,6 +9,8 @@ const WEB_DIR = resolve(ROOT_DIR, "web");
 const WEB_TYPES: Record<string, string> = {
   "index.html": "text/html; charset=utf-8",
   "styles.css": "text/css; charset=utf-8",
+  "search-scoring.js": "text/javascript; charset=utf-8",
+  "search-text.json": "application/json",
   "app.js": "text/javascript; charset=utf-8",
   "favicon.svg": "image/svg+xml",
 };
@@ -32,7 +34,8 @@ export function createNodeAssetProvider(): StaticAssetProvider {
       }
       const contentType = WEB_TYPES[filename];
       if (!contentType) return null;
-      const fullPath = resolve(WEB_DIR, filename);
+      const generated = filename === "search-scoring.js" || filename === "search-text.json";
+      const fullPath = resolve(generated ? STATIC_DIR : WEB_DIR, filename);
       if (!existsSync(fullPath)) return null;
       return { content: readFileSync(fullPath), contentType };
     },

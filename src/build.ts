@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { validateCorpus } from "./parser.ts";
@@ -60,7 +61,8 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
         blast_radius TEXT NOT NULL,
         rel_path TEXT NOT NULL,
         metadata TEXT NOT NULL CHECK (json_valid(metadata)),
-        body TEXT NOT NULL
+        body TEXT NOT NULL,
+        hardware_backends TEXT GENERATED ALWAYS AS (json_extract(metadata, '$.hardware_backends')) VIRTUAL
       );
       CREATE INDEX idx_tech_category ON techniques(category);
       CREATE INDEX idx_tech_era ON techniques(era);
@@ -258,6 +260,7 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
       const addTags = (kind: string, values: string[]) => {
         for (const v of values) insTag.run(m.id, kind, v);
       };
+      addTags("backend", m.hardware_backends);
       addTags("modality", m.modalities);
       addTags("axis", m.optimizes);
       addTags("tradeoff", m.trades_off);
@@ -271,6 +274,7 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
         m.category,
         ...m.secondary_categories,
         ...m.aliases,
+        ...m.hardware_backends,
         ...m.modalities,
         ...m.optimizes,
         ...m.scale_regimes,
@@ -304,6 +308,7 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
         evidence_tier: m.evidence_tier,
         scaling_verdict: m.scaling_verdict,
         optimizes: m.optimizes,
+        hardware_backends: m.hardware_backends,
         modalities: m.modalities,
         scale_regimes: m.scale_regimes,
       });
@@ -316,6 +321,7 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
           era: m.era,
           summary: m.summary,
           modalities: m.modalities,
+          hardware_backends: m.hardware_backends,
           optimizes: m.optimizes,
           trades_off: m.trades_off,
           scale_regimes: m.scale_regimes,
@@ -484,13 +490,14 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
 
 ## Fast Agent Endpoints
 - [Agent Playbook](/AGENTS.md): Full instructions for querying, hill-climbing, innovating, and contributing.
-- [MCP Streamable HTTP](/mcp): Model Context Protocol endpoint (13 read-only tools + 3 resources; also available locally via \`npm run mcp\`).
+- [MCP Streamable HTTP](/mcp): Model Context Protocol endpoint (14 read-only tools + 3 resources; also available locally via \`npm run mcp\`).
 - [Scalar OpenAPI 3.1 Docs](/docs/): Interactive API reference.
 - [Manifest JSON](/api/v1/manifest.json): Full taxonomy, enums, and live corpus counts.
 - [Compact Index JSONL](/api/v1/index.jsonl): 1-line-per-technique bulk stream for fast scanning.
 - [Lite-Graph JSON](/api/v1/graph.json): Full typed adjacency list (requires, synergizes_with, conflicts_with, evolved_from).
-- [Search API](/api/v1/techniques): Ranked FTS5 + multi-facet filter (category, modality, scale, axis, tier, symptom).
+- [Search API](/api/v1/techniques): Ranked alias search + multi-facet filter (backend, category, modality, scale, axis, tier, symptom).
 - [Frontier Labs & Hardware Fleets](/api/v1/labs): Lab-by-lab pre-training dossiers, accelerator topologies, interconnects, and signature techniques.
+- [Recommend a stack](/api/v1/recommend): Filter by scale, backend, modality, axis and symptom.
 - [Stack Conflict Check](/api/v1/graph/check): Check proposed technique combinations for conflicts & missing prerequisites.
 - [Symptom Diagnosis](/api/v1/diagnose/loss-spike): Ranked interventions & playbooks for live training failures.
 - [Recipe Diff](/api/v1/recipes): Compare composed training stacks across eras and scales.
@@ -548,6 +555,18 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
         contentType,
       };
     }
+
+    // Compile the same dependency-free search engine for the static workbench.
+    const ts: typeof import("typescript") = createRequire(import.meta.url)("typescript");
+    const engine = ts.transpileModule(readFileSync(resolve(ROOT_DIR, "src/search-scoring.ts"), "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    webAssets["search-scoring.js"] = { content: engine, contentType: "text/javascript; charset=utf-8" };
+    writeFileSync(resolve(STATIC_DIR, "search-scoring.js"), engine);
+    const searchText = Object.fromEntries(corpus.techniques.map(({ meta, body }) => [
+      meta.id, { aliases: meta.aliases, body },
+    ]));
+    writeFileSync(resolve(STATIC_DIR, "search-text.json"), JSON.stringify(searchText));
 
     const workerBundle = {
       techniques: corpus.techniques.map((t) => ({

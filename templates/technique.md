@@ -12,6 +12,9 @@ optimizes:
 evidence_tier: T2_single_ablation # T1_replicated_ablation | T2_single_ablation | T3_production_adopted | T4_practitioner_lore | T5_hypothesis_untested
 
 # Optional structured fields (enrich incrementally)
+# Use IDs from taxonomy.yaml. Omission means portable. List alternative supported
+# backends and remove hardware-agnostic for hardware-specific implementations.
+hardware_backends: [hardware-agnostic]
 secondary_categories: []
 scale_regimes:
   - small-mid # tiny-speedrun | small-mid | large | frontier

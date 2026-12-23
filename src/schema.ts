@@ -20,6 +20,7 @@ export interface Taxonomy {
   pillars: TaxonomyItem[];
   categories: TaxonomyItem[];
   modalities: TaxonomyItem[];
+  hardware_backends: TaxonomyItem[];
   optimization_axes: TaxonomyItem[];
   scale_regimes: TaxonomyItem[];
   scaling_verdicts: TaxonomyItem[];
@@ -136,6 +137,7 @@ export function createSchemas(tax: Taxonomy = loadTaxonomy()) {
     // Optional rich fields
     status: z.enum(["active", "superseded", "historical", "contested"]).default("active"),
     aliases: z.array(z.string()).default([]),
+    hardware_backends: z.array(enumFrom(tax.hardware_backends, "hardware_backend")).min(1).default(["hardware-agnostic"]),
     secondary_categories: z.array(categoryEnum).default([]),
     scale_regimes: z.array(scaleRegimeEnum).default([]),
     scaling_verdict: scalingVerdictEnum.default("untested-at-scale"),

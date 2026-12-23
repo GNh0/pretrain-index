@@ -33,6 +33,8 @@ async function main() {
     ["web/index.html", "index.html"],
     ["web/styles.css", "styles.css"],
     ["web/app.js", "app.js"],
+    [".generated/static/search-scoring.js", "search-scoring.js"],
+    [".generated/static/search-text.json", "static/v1/search-text.json"],
     ["web/favicon.svg", "favicon.svg"],
     ["assets/social-preview.png", "og.png"],
     ["AGENTS.md", "AGENTS.md"],
@@ -49,6 +51,7 @@ async function main() {
   const robotsTxt = `User-agent: *
 Allow: /
 Disallow: /mcp
+Disallow: /api/v1/recommend
 Disallow: /api/v1/graph/check
 Disallow: /api/v1/recipes/diff
 `;
@@ -151,6 +154,7 @@ Disallow: /api/v1/recipes/diff
     include: [
       "/mcp",
       "/api/v1/techniques",
+      "/api/v1/recommend",
       "/api/v1/labs",
       "/api/v1/sources",
       "/api/v1/graph/check",
@@ -243,6 +247,9 @@ Disallow: /api/v1/recipes/diff
   Cache-Control: public, max-age=600, s-maxage=3600
 
 /app.js
+  Cache-Control: public, max-age=600, s-maxage=3600
+
+/search-scoring.js
   Cache-Control: public, max-age=600, s-maxage=3600
 
 /favicon.svg

@@ -26,17 +26,18 @@ function errorResult(message: string) {
 export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvider): McpServer {
   const server = new McpServer({
     name: "pretrain-index",
-    version: "0.5.1",
+    version: "0.6.0",
   });
 
   // --- Tools ---
+  const backend = z.string().optional().describe("Hardware backend ID from get_manifest, e.g. apple-mlx or cuda-hopper-blackwell");
 
   server.registerTool(
     "get_manifest",
     {
       title: "Get Taxonomy & Corpus Manifest",
       description:
-        "Fetch the compact pretrain-index manifest: all 8 pillars, 27 categories, 9 modalities, scale regimes, optimization axes, evidence tiers, diagnostic symptoms, and live corpus counts. Call this first when exploring unfamiliar filters.",
+        "Fetch the compact pretrain-index manifest: all 8 pillars, 27 categories, 9 modalities, hardware backends, scale regimes, optimization axes, evidence tiers, diagnostic symptoms, and live corpus counts. Call this first when exploring unfamiliar filters.",
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async () => {
@@ -63,9 +64,10 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     {
       title: "Search Pre-training Techniques",
       description:
-        "Ranked full-text search and multi-facet filtering across all 354+ pre-training techniques spanning text, vision, audio, video, native multimodal, world models, robotics/VLA, and bio/scientific pre-training.",
+        "Ranked full-text search and multi-facet filtering across all 357+ pre-training techniques spanning text, vision, audio, video, native multimodal, world models, robotics/VLA, and bio/scientific pre-training.",
       inputSchema: {
         q: z.string().optional().describe("Full-text query (e.g. 'logit explosion', 'rectified flow', 'muon')"),
+        backend,
         category: z.string().optional().describe("Category slug (e.g. 'attention-mechanisms', 'scientific-robotics')"),
         modality: z
           .string()
@@ -92,18 +94,12 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
         era_min: z.number().int().optional().describe("Minimum introduction year"),
         era_max: z.number().int().optional().describe("Maximum introduction year"),
         sort: z.enum(["relevance", "newest", "oldest", "tier", "name"]).optional(),
-        limit: z.number().int().min(1).max(100).optional().describe("Max results (default 20, max 100)"),
+        limit: z.number().int().min(1).max(1000).optional().describe("Max results (default 50, max 1000)"),
         offset: z.number().int().min(0).optional(),
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async (args) => {
-      const result = store.searchTechniques({
-        ...args,
-        limit: args.limit ?? 20,
-      });
-      return jsonResult(result);
-    },
+    async args => jsonResult(store.searchTechniques(args)),
   );
 
   server.registerTool(
@@ -131,6 +127,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
       description:
         "Validate a proposed combination of pre-training techniques against the lite-graph. Detects conflicts_with collisions, missing requires prerequisites, active synergizes_with pairs, and small-scale-only / low-evidence warnings before launching GPU runs.",
       inputSchema: {
+        backend,
         ids: z
           .array(z.string().min(2))
           .min(1)
@@ -138,7 +135,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ ids }) => jsonResult(store.checkStack(ids)),
+    async ({ ids, backend }) => jsonResult(store.checkStack(ids, backend)),
   );
 
   server.registerTool(
@@ -259,7 +256,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     {
       title: "List Frontier Labs & Hardware Fleets",
       description:
-        "List all 24 frontier AI lab dossiers (Google DeepMind, Anthropic, OpenAI, NVIDIA, Meta FAIR/MSL, DeepSeek, Moonshot Kimi, Hugging Face, Mistral, Zhipu GLM, MiniMax, Alibaba Qwen, xAI/SpaceXSI, ByteDance Seed, AllenAI OLMo, Apple, Microsoft, Cohere, Swiss AI, AWS, IBM, TII, Databricks, Open Speedruns) with their training accelerators, interconnect topologies, sub-dossier counts, and signature pre-training techniques. Filter optionally by keyword, accelerator (e.g. 'TPU', 'Trainium', 'GB200', 'GB300', 'Vera Rubin', 'H800', 'MI300X', 'Maia', 'RoCEv2'), or openness tier.",
+        "List all 25 frontier AI lab dossiers (Google DeepMind, Anthropic, OpenAI, NVIDIA, Meta FAIR/MSL, DeepSeek, Moonshot Kimi, Prime Intellect, Hugging Face, Mistral, Zhipu GLM, MiniMax, Alibaba Qwen, xAI/SpaceXSI, ByteDance Seed, AllenAI OLMo, Apple, Microsoft, Cohere, Swiss AI, AWS, IBM, TII, Databricks, Open Speedruns) with their training accelerators, interconnect topologies, sub-dossier counts, and signature pre-training techniques. Filter optionally by keyword, accelerator (e.g. 'TPU', 'Trainium', 'GB200', 'GB300', 'Vera Rubin', 'H800', 'MI300X', 'Maia', 'RoCEv2'), or openness tier.",
       inputSchema: {
         q: z.string().optional().describe("Keyword search across lab names, clusters, models, interconnects, sub-dossiers, and niche techniques"),
         accelerator: z.string().optional().describe("Filter by hardware/interconnect substring (e.g. 'TPU', 'Trainium', 'GB200', 'GB300', 'Vera Rubin', 'H800', 'MI300X', 'Maia', 'RoCEv2')"),
@@ -286,6 +283,24 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
       if (!lab) return errorResult(`Lab "${id}" not found. Call list_labs to see valid IDs.`);
       return jsonResult(lab);
     },
+  );
+
+  server.registerTool(
+    "recommend_for_setup",
+    {
+      title: "Recommend a Pre-training Stack",
+      description: "Rank compatible techniques by evidence and scaling verdict. Returns a conflict-free stack, missing prerequisites and skipped conflicts.",
+      inputSchema: {
+        backend,
+        scale: z.string().optional(),
+        modality: z.string().optional(),
+        axis: z.string().optional(),
+        symptom: z.string().optional(),
+        limit: z.number().int().min(1).max(25).optional().describe("Number of recommendations (default 10)"),
+      },
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async args => jsonResult(store.recommendForSetup(args)),
   );
 
   // --- Resources ---

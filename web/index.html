@@ -17,7 +17,7 @@
   <meta name="description" content="Markdown-first, agent-optimized index and lite-graph of foundation model pre-training techniques across all eras, scales, and modalities." />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="pretrain-index · Foundation Model Pre-Training Knowledge &amp; Lite-Graph" />
-  <meta property="og:description" content="354 primary-source pre-training specs, 1,450 typed lite-graph edges, 24 frontier lab hardware fleets, 39 recipes, 1,104 verified sources, Scalar OpenAPI docs &amp; MCP." />
+  <meta property="og:description" content="357 primary-source pre-training specs, 1,470 typed lite-graph edges, 25 frontier lab hardware fleets, hardware/backend compatibility filters, 39 recipes, 1,119 verified sources, Scalar OpenAPI docs &amp; MCP." />
   <link rel="canonical" href="https://pretrainindex.org/" />
   <meta property="og:url" content="https://pretrainindex.org/" />
   <meta property="og:image" content="https://pretrainindex.org/og.png" />
@@ -25,7 +25,7 @@
   <meta property="og:image:height" content="640" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="pretrain-index · Foundation Model Pre-Training Knowledge &amp; Lite-Graph" />
-  <meta name="twitter:description" content="354 pre-training specs, 1,450 lite-graph edges, 24 frontier lab fleets, 39 recipes, 1,104 verified sources, Scalar docs &amp; MCP." />
+  <meta name="twitter:description" content="357 pre-training specs, 1,470 lite-graph edges, 25 frontier lab fleets, hardware/backend filters, 39 recipes, 1,119 verified sources, Scalar docs &amp; MCP." />
   <meta name="twitter:image" content="https://pretrainindex.org/og.png" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" crossorigin="anonymous" />
@@ -106,7 +106,7 @@
 
     <aside class="rail" aria-label="Filters and telemetry">
       <section class="rail-section">
-        <label class="kicker" for="q-input">Search corpus (FTS5)</label>
+        <label class="kicker" for="q-input">Search corpus</label>
         <div class="search-box">
           <input id="q-input" type="search" placeholder="muon, logit spike, fp8, 124M…" autocomplete="off" />
           <kbd>/</kbd>
@@ -117,6 +117,10 @@
         <div class="field">
           <label class="kicker" for="f-modality">Modality</label>
           <select id="f-modality"><option value="">All modalities</option></select>
+        </div>
+        <div class="field">
+          <label class="kicker" for="f-backend">Hardware / Backend</label>
+          <select id="f-backend"><option value="">All backends</option></select>
         </div>
         <div class="field">
           <label class="kicker" for="f-scale">Scale Regime</label>
@@ -141,11 +145,11 @@
         <div class="field">
           <label class="kicker" for="f-sort">Sort Order</label>
           <select id="f-sort">
+            <option value="relevance">Relevance</option>
             <option value="tier">Evidence Tier (T1 first)</option>
             <option value="newest">Newest Era</option>
             <option value="oldest">Oldest Era</option>
             <option value="name">Alphabetical</option>
-            <option value="relevance">FTS5 Relevance</option>
           </select>
         </div>
         <button type="button" class="reset-btn" id="reset-filters">Reset filters</button>
@@ -224,11 +228,21 @@
         <div class="panel-inner">
           <div class="kicker">Lite-Graph Stack Compatibility Checker</div>
           <p class="panel-desc">Checks <code>conflicts_with</code>, missing <code>requires</code>, active <code>synergizes_with</code>, and scale/epistemic warnings across any set of techniques.</p>
+          <div class="diff-controls">
+            <label class="kicker" for="stack-backend">Hardware / Backend</label>
+            <select id="stack-backend"><option value="">Skip backend check</option></select>
+          </div>
           <div class="inline-form">
             <input id="stack-ids-input" type="text" placeholder="e.g. muon-optimizer, qk-norm, fp8-blockwise-training" />
             <button type="button" class="primary-btn" id="stack-check-submit">Check Stack</button>
           </div>
-          <div id="stack-result" class="stack-result"></div>
+          <p class="panel-desc">Build a suggested stack using this backend and the modality, scale, optimization axis and symptom filters in the rail.</p>
+          <div class="inline-form">
+            <label for="recommend-limit">Max techniques</label>
+            <input id="recommend-limit" type="number" min="1" max="25" value="10" />
+            <button type="button" class="primary-btn" id="recommend-submit">Recommend stack</button>
+          </div>
+          <div id="stack-result" aria-live="polite" class="stack-result"></div>
         </div>
       </section>
 
@@ -279,7 +293,7 @@
           <div class="kicker">Primary Sources, Provenance &amp; Methodology</div>
           <div class="info-card provenance-box">
             <p class="panel-desc" style="margin-bottom:8px">
-              Every technique (<code>354/354</code>), frontier lab dossier (<code>24/24</code>), and empirical observation in <code>pretrain-index</code> is synthesized clean-room (CC0-1.0) from publicly accessible primary literature—peer-reviewed journals, arXiv preprints, frontier technical reports, and open-source training repos—with schema-enforced URLs, section/table locators, and explicit <code>T1–T5</code> epistemic tiers.
+              Every technique (<code>357/357</code>), frontier lab dossier (<code>25/25</code>), and empirical observation in <code>pretrain-index</code> is synthesized clean-room (CC0-1.0) from publicly accessible primary literature—peer-reviewed journals, arXiv preprints, frontier technical reports, and open-source training repos—with schema-enforced URLs, section/table locators, and explicit <code>T1–T5</code> epistemic tiers.
             </p>
             <p class="muted-note" style="margin:0">
               AI-assisted initial compilation verified against primary sources · Inspired by <a href="https://github.com/lxe/inference-optimization" target="_blank" rel="noopener noreferrer" class="blue">lxe/inference-optimization ↗</a> · <a href="https://github.com/Sudhendra/pretrain-index/blob/main/SOURCES.md" target="_blank" rel="noopener noreferrer" class="blue">Full SOURCES.md ↗</a> · <a href="https://github.com/Sudhendra/pretrain-index/issues/new?template=broken-citation.md" target="_blank" rel="noopener noreferrer" class="warm">Report a citation issue ↗</a>

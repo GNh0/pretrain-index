@@ -1,0 +1,284 @@
+// This module also ships as a standalone browser module. Keep imports type-only.
+import type { TechniqueFrontmatter } from "./schema.ts";
+import type { CatalogStore, SearchParams, SetupParams, TechniqueCard } from "./store.ts";
+
+const aliasGroups = [
+  ["mla", "multi head latent attention", "multihead latent attention"],
+  ["gqa", "grouped query attention"],
+  ["mqa", "multi query attention"],
+  ["qk norm", "qknorm", "query key normalization"],
+  ["mhc", "manifold constrained hyper connections"],
+  ["wsd", "warmup stable decay"],
+  ["mtp", "multi token prediction"],
+  ["fp4", "nvfp4", "mxfp4"],
+  ["fp8", "mxfp8", "blockwise"],
+  ["bpb", "bits per byte"],
+  ["moe", "mixture of experts", "router"],
+  ["mlx", "apple mlx", "apple silicon"],
+  ["fa2", "fa3", "fa4", "flashattention", "flash attention", "flashattention 2", "flashattention 3", "flashattention 4"],
+  ["ema", "exponential moving average", "checkpoint averaging"],
+  ["muon", "normuon", "newton schulz", "meqmuon"],
+  ["mup", "μp", "maximal update parametrization", "completep"],
+  ["rope", "rotary position", "yarn"],
+  ["swiglu", "geglu", "glu"],
+  ["z loss", "zloss", "router z loss", "logit"],
+  ["fsdp", "zero", "fully sharded"],
+  ["pp", "pipeline parallelism", "dualpipe", "zero bubble"],
+  ["ep", "expert parallelism", "deepep"],
+  ["vla", "vision language action", "robotics"],
+  ["jepa", "joint embedding predictive"],
+  ["ssm", "state space", "mamba", "deltanet"],
+  ["qat", "quantization aware", "bitnet"],
+  ["spike", "loss spike", "divergence", "grad norm"],
+  ["oom", "activation checkpointing", "memory"],
+  ["tpu", "pallas", "xla", "ironwood"],
+  ["h100", "b200", "gb200", "hopper", "blackwell", "cuda hopper blackwell"],
+  ["rmsnorm", "rms norm", "root mean square normalization"],
+  ["adamw", "decoupled weight decay"],
+  ["tp", "tensor parallelism"],
+];
+const aliases = new Map(aliasGroups.flatMap(group => group.map(term => [term, group] as const)));
+const longest = Math.max(...Array.from(aliases.keys(), term => term.split(" ").length));
+
+function normalize(text: string) {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+// Greedy phrase matching keeps "apple silicon" one concept even inside a longer query.
+// Preserve hyphenated slugs and decimals as phrases to avoid broad accidental hits.
+function concepts(query: string) {
+  const parts = (query.toLowerCase().match(/[\p{L}\p{N}]+(?:[-.][\p{L}\p{N}]+)*/gu) ?? []).map(normalize);
+  const result = new Set<string>();
+  for (let i = 0; i < parts.length;) {
+    let end = Math.min(parts.length, i + longest);
+    while (end > i + 1 && !aliases.has(parts.slice(i, end).join(" "))) end--;
+    result.add(parts.slice(i, end).join(" "));
+    i = end;
+  }
+  return [...result].map(term => [term, ...(aliases.get(term) ?? []).filter(a => a !== term)]);
+}
+
+export function supportsBackend(tags: string[], backend?: string) {
+  const requested = backend?.toLowerCase();
+  return !requested || tags.includes("hardware-agnostic") || tags.includes(requested)
+    || (requested === "cuda-multi-node" && tags.includes("cuda-hopper-blackwell"))
+    || (["cuda-hopper-blackwell", "cuda-multi-node"].includes(requested) && tags.includes("cuda-ampere-ada"));
+}
+
+export function toCard(m: TechniqueFrontmatter): TechniqueCard {
+  return {
+    id: m.id, name: m.name, category: m.category, era: m.era, summary: m.summary,
+    evidence_tier: m.evidence_tier, scaling_verdict: m.scaling_verdict,
+    blast_radius: m.blast_radius ?? "unspecified", modalities: m.modalities,
+    secondary_categories: m.secondary_categories, hardware_backends: m.hardware_backends,
+    optimizes: m.optimizes, trades_off: m.trades_off, scale_regimes: m.scale_regimes,
+    symptoms_addressed: m.symptoms_addressed, observation_count: m.observations.length, edges: m.edges,
+  };
+}
+
+type Extra = { aliases: string[]; body: string };
+
+function fields(t: TechniqueCard, extra: Extra) {
+  const names = extra.aliases;
+  const tags = [t.category, ...t.secondary_categories, ...names, ...t.modalities, ...t.optimizes,
+    ...t.scale_regimes, ...t.symptoms_addressed, t.evidence_tier, t.scaling_verdict];
+  const text = [t.id, t.name, t.summary, tags.join(" "), extra.body, t.hardware_backends.join(" ")]
+    .map(value => " " + normalize(value) + " ");
+  return { text, names: names.map(normalize) };
+}
+
+const weights = [40, 16, 7, 3, 1, 1];
+function conceptScore(text: string[], terms: string[]) {
+  let best = 0;
+  for (const term of terms) {
+    let score = 0;
+    const direct = term === terms[0];
+    // Broad related words should only expand into titles/IDs, not incidental prose.
+    const count = !direct && ["logit", "zero", "memory", "blockwise"].includes(term) ? 2 : text.length;
+    for (let i = 0; i < count; i++) {
+      const field = text[i];
+      const needle = " " + term + " ";
+      const first = field.indexOf(needle);
+      if (first >= 0) {
+        let tf = 1;
+        for (let pos = first; (pos = field.indexOf(needle, pos + needle.length - 1)) >= 0;) tf++;
+        // Saturating term frequency prevents repeated body mentions dominating titles.
+        score += weights[i] * (2 * tf / (1 + tf));
+      } else if (term === "mlx") {
+        // mlx5 is a network device, unrelated to Apple MLX.
+        continue;
+      } else if (term.length >= 3 && field.includes(" " + term)) {
+        score += weights[i] * 0.8;
+      } else if ((term.length >= 4 || term === "fp4" || term === "fp8") && !term.includes(" ") && field.includes(term)) {
+        score += weights[i] * 0.55;
+      }
+    }
+    if (direct && text[0].startsWith(" " + term + " ")) score += 15;
+    best = Math.max(best, score * (direct ? 1 : 0.7));
+  }
+  return best;
+}
+
+function tier(t: TechniqueCard) { return Number(t.evidence_tier[1]); }
+function scales(t: TechniqueCard) { return Number(t.scaling_verdict === "scales-up"); }
+function compareNames(a: TechniqueCard, b: TechniqueCard) {
+  return a.name.localeCompare(b.name, "en") || a.id.localeCompare(b.id, "en");
+}
+function integer(value: number | undefined, fallback: number) {
+  return value !== undefined && Number.isFinite(value) ? Math.trunc(value) : fallback;
+}
+
+export class TechniqueIndex {
+  private cards: TechniqueCard[];
+  private byId: Map<string, TechniqueCard>;
+  private text = new Map<string, ReturnType<typeof fields>>();
+  private extra: (id: string) => Extra;
+
+  constructor(cards: TechniqueCard[], extra: (id: string) => Extra) {
+    this.cards = cards;
+    this.byId = new Map(cards.map(t => [t.id, t]));
+    this.extra = extra;
+  }
+
+  private filter(p: SearchParams) {
+    const category = p.category?.toLowerCase();
+    const modality = p.modality?.toLowerCase();
+    return this.cards.filter(t =>
+      supportsBackend(t.hardware_backends, p.backend)
+      && (!category || t.category === category || t.secondary_categories.includes(category))
+      && (!modality || t.modalities.includes(modality) || t.modalities.includes("modality-agnostic"))
+      && (!p.scale || t.scale_regimes.includes(p.scale.toLowerCase()))
+      && (!p.axis || t.optimizes.includes(p.axis.toLowerCase()))
+      && (!p.symptom || t.symptoms_addressed.includes(p.symptom.toLowerCase()))
+      && (!p.tier || t.evidence_tier === p.tier)
+      && (!p.verdict || t.scaling_verdict === p.verdict)
+      && (!p.blast_radius || t.blast_radius === p.blast_radius)
+      && (!Number.isFinite(p.era_min) || t.era >= p.era_min!)
+      && (!Number.isFinite(p.era_max) || t.era <= p.era_max!));
+  }
+
+  searchTechniques(params: SearchParams) {
+    const query = params.q ?? "";
+    const groups = concepts(query);
+    const candidates = this.filter(params);
+    const scores = new Map<string, number>();
+    let items = candidates;
+    if (groups.length) {
+      const exactId = normalize(query);
+      const full: TechniqueCard[] = [];
+      const partial: TechniqueCard[] = [];
+      const frequency = groups.map(() => 0);
+      const matches = candidates.map(t => {
+        let entry = this.text.get(t.id);
+        if (!entry) {
+          entry = fields(t, this.extra(t.id));
+          this.text.set(t.id, entry);
+        }
+        const { text, names } = entry;
+        const hits = groups.map((group, i) => {
+          const hit = conceptScore(text, group) + (names.includes(group[0]) ? 45 : 0);
+          if (hit) frequency[i]++;
+          return hit;
+        });
+        return { t, hits };
+      });
+      // BM25 inverse document frequency within the selected facets.
+      const idf = frequency.map(n => Math.log(1 + (candidates.length - n + 0.5) / (n + 0.5)));
+      for (const { t, hits } of matches) {
+        const matched = hits.filter(Boolean).length;
+        if (!matched) continue;
+        const score = hits.reduce((sum, hit, i) => sum + hit * idf[i], 0);
+        scores.set(t.id, normalize(t.id) === exactId ? Number.MAX_SAFE_INTEGER : score * matched / groups.length);
+        (matched === groups.length ? full : partial).push(t);
+      }
+      items = full.length ? full : partial;
+    }
+    items.sort((a, b) => {
+      switch (params.sort) {
+        case "name": return compareNames(a, b);
+        case "oldest": return a.era - b.era || compareNames(a, b);
+        case "newest": return b.era - a.era || compareNames(a, b);
+        case "tier": break;
+        default:
+          if (groups.length) return scores.get(b.id)! - scores.get(a.id)! || tier(a) - tier(b)
+            || scales(b) - scales(a) || b.era - a.era || compareNames(a, b);
+      }
+      return tier(a) - tier(b) || b.era - a.era || compareNames(a, b);
+    });
+    const offset = Math.max(0, integer(params.offset, 0));
+    const limit = Math.min(1000, Math.max(1, integer(params.limit, 50)));
+    return { total: items.length, items: items.slice(offset, offset + limit) };
+  }
+
+  recommendForSetup(params: SetupParams): ReturnType<CatalogStore["recommendForSetup"]> {
+    const limit = Math.min(25, Math.max(1, integer(params.limit, 10)));
+    const setup = { ...params, limit };
+    const scale = params.scale?.toLowerCase();
+    const rank = (t: TechniqueCard) => {
+      const mismatch = ((scale === "large" || scale === "frontier") && t.scaling_verdict === "small-scale-only")
+        || (scale === "tiny-speedrun" && t.scaling_verdict === "large-scale-only");
+      return tier(t) * 2 + (mismatch ? 10 : 0) - scales(t);
+    };
+    const candidates = this.filter(setup).sort((a, b) =>
+      rank(a) - rank(b) || b.observation_count - a.observation_count || compareNames(a, b));
+    const recommendations: TechniqueCard[] = [];
+    const skipped_conflicts = [];
+    for (const t of candidates) {
+      const conflicts_with = recommendations.filter(p =>
+        p.edges.conflicts_with.includes(t.id) || t.edges.conflicts_with.includes(p.id)).map(p => p.id);
+      if (conflicts_with.length) skipped_conflicts.push({ id: t.id, conflicts_with });
+      else recommendations.push(t);
+      if (recommendations.length === limit) break;
+    }
+    const stack_check = this.checkStack(recommendations.map(t => t.id), params.backend);
+    return { setup, recommendations, stack_check, skipped_conflicts };
+  }
+
+  checkStack(ids: string[], backend?: string): ReturnType<CatalogStore["checkStack"]> {
+    const unique = [...new Set(ids.map(id => id.trim()).filter(Boolean))];
+    const checked_ids = unique.filter(id => this.byId.has(id));
+    const unknown_ids = unique.filter(id => !this.byId.has(id));
+    const selected = new Set(checked_ids);
+    const conflicts = [];
+    const missing_prerequisites = [];
+    const active_synergies = [];
+    const scale_warnings = [];
+    const backend_warnings = [];
+    const seen = new Set<string>();
+    for (const id of checked_ids) {
+      const t = this.byId.get(id)!;
+      for (const rel of ["conflicts_with", "synergizes_with"] as const) {
+        for (const dst of t.edges[rel]) {
+          if (!selected.has(dst)) continue;
+          const [a, b] = [id, dst].sort();
+          const key = [rel, a, b].join("|");
+          if (seen.has(key)) continue;
+          seen.add(key);
+          if (rel === "conflicts_with") conflicts.push({ a, b, direction: a + " conflicts_with " + b });
+          else active_synergies.push({ a, b });
+        }
+      }
+      for (const requires of t.edges.requires) {
+        const dst = this.byId.get(requires);
+        if (dst && !selected.has(requires)) {
+          missing_prerequisites.push({ technique: id, requires, requires_name: dst.name });
+        }
+      }
+      if (["small-scale-only", "untested-at-scale"].includes(t.scaling_verdict) || tier(t) >= 4) {
+        scale_warnings.push({ id, verdict: t.scaling_verdict, evidence_tier: t.evidence_tier });
+      }
+      if (backend && !supportsBackend(t.hardware_backends, backend)) {
+        backend_warnings.push({
+          id, required_backends: t.hardware_backends, requested_backend: backend,
+          reason: id + " requires " + t.hardware_backends.join(" or ") + " and is incompatible with " + backend + ".",
+        });
+      }
+    }
+    type Pair = { a: string; b: string };
+    const compare = (x: Pair, y: Pair) => x.a.localeCompare(y.a, "en") || x.b.localeCompare(y.b, "en");
+    conflicts.sort(compare);
+    active_synergies.sort(compare);
+    missing_prerequisites.sort((x, y) => x.technique.localeCompare(y.technique, "en") || x.requires.localeCompare(y.requires, "en"));
+    return { checked_ids, unknown_ids, conflicts, missing_prerequisites, active_synergies, scale_warnings, backend_warnings };
+  }
+}

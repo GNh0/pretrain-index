@@ -1,7 +1,7 @@
 # Canonical Taxonomy for pretrain-index
 # Single source of truth used by validator, SQLite/graph compiler, API, and UI.
 
-version: "0.5.1"
+version: "0.6.0"
 
 pillars:
   - id: data
@@ -173,6 +173,32 @@ modalities:
     name: Bio / Scientific
   - id: modality-agnostic
     name: Modality-Agnostic
+
+hardware_backends:
+  - id: hardware-agnostic
+    name: Hardware-agnostic
+    description: Portable math, schedules, losses, initialization, data processing and evaluation across all backends.
+  - id: cuda-hopper-blackwell
+    name: CUDA · Hopper / Blackwell
+    description: H100/H200/H800 or B200/GB200/GB300 kernels using WGMMA, TMA, FP8 or FP4 Tensor Cores, FlashAttention-3/4 or DeepEP. Check the specific generation for native NVFP4.
+  - id: cuda-ampere-ada
+    name: CUDA · Ampere / Ada+
+    description: A100, RTX 3090/4090 or newer CUDA, Triton and NCCL paths including FlashAttention-2, fused ops, NVLink and CUDA graphs.
+  - id: cuda-multi-node
+    name: CUDA · Multi-node
+    description: Cluster fabrics such as InfiniBand, RoCEv2 and NVL72 for DualPipe, Zero-Bubble, cross-node expert exchange, 3D–5D parallelism and recovery.
+  - id: tpu
+    name: Google TPU
+    description: TPU v4 through v7 Ironwood, XLA, Pallas and ICI torus implementations.
+  - id: amd-rocm
+    name: AMD ROCm
+    description: AMD Instinct MI250X, MI300X or MI355X paths using ROCm or RCCL.
+  - id: apple-mlx
+    name: Apple MLX
+    description: Apple Silicon unified memory, Metal and MLX implementations.
+  - id: aws-trainium
+    name: AWS Trainium
+    description: Trn1, Trn2 or Trn3 paths using NeuronLink or NKI.
 
 optimization_axes:
   - id: sample-efficiency

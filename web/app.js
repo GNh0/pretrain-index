@@ -1,3 +1,5 @@
+import { TechniqueIndex } from "./search-scoring.js";
+
 // Zero-framework vanilla ES module workbench for pretrain-index
 
 const state = {
@@ -423,83 +425,45 @@ function renderStackTray() {
   }
 }
 
-// --- Fetch & Render Techniques (static CDN + instant 0ms client-side search/filter) ---
-const TIER_ORDER = {
-  T1_replicated_ablation: 1,
-  T2_single_ablation: 2,
-  T3_production_adopted: 3,
-  T4_practitioner_lore: 4,
-  T5_hypothesis_untested: 5,
-};
+// Keep the initial card snapshot compact. Fetch the full-text fields only once,
+// on the first keyword query. Stack and facet operations never need bodies.
+let index;
+let searchText;
+let searchRequest;
+let searchRevision = 0;
 
-function scoreTechniqueQuery(t, terms) {
-  const id = (t.id || "").toLowerCase();
-  const name = (t.name || "").toLowerCase();
-  const aliases = (t.aliases || []).join(" ").toLowerCase();
-  const summary = (t.summary || "").toLowerCase();
-  const category = (t.category || "").toLowerCase();
-  const symptoms = (t.symptoms_addressed || []).join(" ").toLowerCase();
-  let score = 0;
-  for (const term of terms) {
-    let hit = 0;
-    if (id.includes(term)) hit += 8;
-    if (name.includes(term)) hit += 6;
-    if (aliases.includes(term)) hit += 5;
-    if (symptoms.includes(term)) hit += 4;
-    if (category.includes(term)) hit += 3;
-    if (summary.includes(term)) hit += 2;
-    if (hit === 0) return 0;
-    score += hit;
+function setupFilters() {
+  const params = {};
+  for (const key of ["backend", "scale", "modality", "axis", "symptom"]) {
+    const value = $("#f-" + key).value;
+    if (value) params[key] = value;
   }
-  return score;
+  return params;
 }
 
 async function fetchTechniques() {
-  if (state.allTechniques.length === 0) {
-    const data = await fetchStaticOrApi("/static/v1/techniques.json", "/api/v1/techniques?limit=1000");
-    state.allTechniques = data?.items ?? [];
-  }
-
-  const q = $("#q-input").value.trim().toLowerCase();
-  const terms = q ? q.split(/\s+/).filter(Boolean) : [];
-  const modality = $("#f-modality").value;
-  const scale = $("#f-scale").value;
-  const axis = $("#f-axis").value;
-  const tier = $("#f-tier").value;
-  const symptom = $("#f-symptom").value;
-  const category = $("#f-category").value;
-  const sort = $("#f-sort").value || "tier";
-
-  const scored = [];
-  for (const t of state.allTechniques) {
-    if (category && t.category !== category && !(t.secondary_categories || []).includes(category)) continue;
-    if (modality && !(t.modalities || []).includes(modality) && !(t.modalities || []).includes("modality-agnostic")) continue;
-    if (scale && !(t.scale_regimes || []).includes(scale)) continue;
-    if (axis && !(t.optimizes || []).includes(axis)) continue;
-    if (tier && t.evidence_tier !== tier) continue;
-    if (symptom && !(t.symptoms_addressed || []).includes(symptom)) continue;
-
-    let score = 1;
-    if (terms.length > 0) {
-      score = scoreTechniqueQuery(t, terms);
-      if (score === 0) continue;
+  const revision = ++searchRevision;
+  const q = $("#q-input").value.trim();
+  if (q && !searchText) {
+    try {
+      searchRequest ??= fetch("/static/v1/search-text.json").then(res => {
+        if (!res.ok) throw new Error("Search unavailable");
+        return res.json();
+      });
+      searchText = await searchRequest;
+    } catch {
+      searchRequest = null;
+      if (revision === searchRevision) $("#results-count").textContent = "Could not load search text. Try again.";
+      return;
     }
-    scored.push({ t, score });
   }
-
-  scored.sort((a, b) => {
-    if (sort === "newest") return (b.t.era - a.t.era) || a.t.name.localeCompare(b.t.name);
-    if (sort === "oldest") return (a.t.era - b.t.era) || a.t.name.localeCompare(b.t.name);
-    if (sort === "name") return a.t.name.localeCompare(b.t.name);
-    if (sort === "relevance" && terms.length > 0) return (b.score - a.score) || a.t.name.localeCompare(b.t.name);
-    return (
-      (TIER_ORDER[a.t.evidence_tier] ?? 9) - (TIER_ORDER[b.t.evidence_tier] ?? 9) ||
-      (b.t.era - a.t.era) ||
-      a.t.name.localeCompare(b.t.name)
-    );
+  if (revision !== searchRevision) return;
+  const { items } = index.searchTechniques({
+    ...setupFilters(), q, limit: 1000,
+    tier: $("#f-tier").value,
+    category: $("#f-category").value,
+    sort: $("#f-sort").value,
   });
-
-  const items = scored.map((x) => x.t);
   state.techniques = items;
   $("#results-count").textContent = `${items.length} technique${items.length === 1 ? "" : "s"} matched`;
   renderTable(items);
@@ -567,7 +531,7 @@ async function openTechnique(id) {
   let item = state.techDetails.get(id);
   if (!item) {
     const enc = encodeURIComponent(id);
-    item = await fetchStaticOrApi(`/static/v1/techniques/${enc}.json`, `/api/v1/techniques/${enc}`);
+    item = await fetch(`/api/v1/techniques/${enc}`).then(res => res.ok ? res.json() : null);
     if (!item) return;
     state.techDetails.set(id, item);
   }
@@ -587,6 +551,7 @@ async function openTechnique(id) {
         el("span", { class: tierBadgeClass(item.evidence_tier), text: item.evidence_tier }),
         el("span", { class: verdictBadgeClass(item.scaling_verdict), text: item.scaling_verdict }),
         ...(item.blast_radius ? [el("span", { class: "badge", text: `blast:${item.blast_radius}` })] : []),
+        ...item.hardware_backends.map(text => el("span", { class: "badge badge-warm", text })),
         ...item.modalities.map((m) => el("span", { class: "badge", text: m })),
         ...item.optimizes.map((a) => el("span", { class: "badge badge-blue", text: `+${a}` })),
         ...item.trades_off.map((a) => el("span", { class: "badge badge-rust", text: `-${a}` })),
@@ -677,87 +642,33 @@ async function openTechnique(id) {
   panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
-// --- Stack Check (client-side lite-graph check with 0 Worker invocations) ---
-function checkStackLocal(ids) {
-  const byId = new Map(state.allTechniques.map((t) => [t.id, t]));
-  const uniqueIds = [...new Set(ids)];
-  const validIds = uniqueIds.filter((id) => byId.has(id));
-  const unknownIds = uniqueIds.filter((id) => !byId.has(id));
-  const validSet = new Set(validIds);
-
-  const conflicts = [];
-  const missingPrerequisites = [];
-  const activeSynergies = [];
-  const scaleWarnings = [];
-  const seenPair = new Set();
-
-  for (const srcId of validIds) {
-    const t = byId.get(srcId);
-    const edges = t.edges || {};
-    for (const dstId of edges.conflicts_with || []) {
-      if (validSet.has(dstId)) {
-        const [a, b] = [srcId, dstId].sort();
-        const key = `${a}|${b}`;
-        if (!seenPair.has(`c:${key}`)) {
-          seenPair.add(`c:${key}`);
-          conflicts.push({ a, b, direction: `${a} conflicts_with ${b}` });
-        }
-      }
-    }
-    for (const dstId of edges.requires || []) {
-      const dst = byId.get(dstId);
-      if (dst && !validSet.has(dstId)) {
-        missingPrerequisites.push({ technique: srcId, requires: dstId, requires_name: dst.name });
-      }
-    }
-    for (const dstId of edges.synergizes_with || []) {
-      if (validSet.has(dstId)) {
-        const [a, b] = [srcId, dstId].sort();
-        const key = `${a}|${b}`;
-        if (!seenPair.has(`s:${key}`)) {
-          seenPair.add(`s:${key}`);
-          activeSynergies.push({ a, b });
-        }
-      }
-    }
-    if (
-      t.scaling_verdict === "small-scale-only" ||
-      t.scaling_verdict === "untested-at-scale" ||
-      t.evidence_tier === "T4_practitioner_lore" ||
-      t.evidence_tier === "T5_hypothesis_untested"
-    ) {
-      scaleWarnings.push({ id: t.id, verdict: t.scaling_verdict, evidence_tier: t.evidence_tier });
-    }
+// --- Stack Check ---
+function runStackCheck(rawIds) {
+  const ids = rawIds.split(/[,\s]+/).filter(Boolean);
+  if (!ids.length) {
+    $("#stack-result").textContent = "Enter at least one technique ID.";
+    return;
   }
-
-  conflicts.sort((x, y) => `${x.a}|${x.b}`.localeCompare(`${y.a}|${y.b}`));
-  missingPrerequisites.sort((x, y) => `${x.technique}|${x.requires}`.localeCompare(`${y.technique}|${y.requires}`));
-  activeSynergies.sort((x, y) => `${x.a}|${x.b}`.localeCompare(`${y.a}|${y.b}`));
-
-  return {
-    checked_ids: validIds,
-    unknown_ids: unknownIds,
-    conflicts,
-    missing_prerequisites: missingPrerequisites,
-    active_synergies: activeSynergies,
-    scale_warnings: scaleWarnings,
-  };
+  renderStackCheck(index.checkStack(ids, $("#stack-backend").value));
 }
 
-async function runStackCheck(rawIds) {
-  const ids = rawIds
-    .split(/[,\s]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (ids.length === 0) return;
-
-  let data;
-  if (state.allTechniques.length > 0) {
-    data = checkStackLocal(ids);
-  } else {
-    const res = await fetch(`/api/v1/graph/check?ids=${encodeURIComponent(ids.join(","))}`);
-    data = await res.json();
+function recommendStack() {
+  const limit = $("#recommend-limit");
+  if (!limit.reportValidity()) return;
+  const result = index.recommendForSetup({
+    ...setupFilters(),
+    backend: $("#stack-backend").value || undefined,
+    limit: limit.valueAsNumber,
+  });
+  if (!result.recommendations.length) {
+    $("#stack-result").textContent = "No techniques match this setup.";
+    return;
   }
+  $("#stack-ids-input").value = result.stack_check.checked_ids.join(", ");
+  renderStackCheck(result.stack_check, result);
+}
+
+function renderStackCheck(data, result) {
   const out = $("#stack-result");
   out.textContent = "";
 
@@ -769,6 +680,18 @@ async function runStackCheck(rawIds) {
         : el("ul", {}, items.map((txt) => el("li", { class: "mono", text: txt }))),
     ]);
 
+  if (result) {
+    const picks = el("div", { class: "info-card" }, [
+      el("div", { class: "kicker blue", text: "Recommended techniques" }),
+      el("div", { class: "detail-tags" }, result.recommendations.map(t =>
+        el("button", { type: "button", class: "badge badge-blue", text: t.name, onclick: () => openTechnique(t.id) }))),
+    ]);
+    out.append(picks, makeCard("Skipped conflicts", "warm",
+      result.skipped_conflicts.map(t => t.id + " conflicts with " + t.conflicts_with.join(", ")), "None skipped."));
+  }
+  if ($("#stack-backend").value) {
+    out.append(makeCard("Backend warnings", "rust", data.backend_warnings.map(w => w.reason), "No backend incompatibilities detected."));
+  }
   out.append(
     makeCard("Conflicts", "rust", data.conflicts.map((c) => c.direction), "No direct conflicts detected."),
     makeCard(
@@ -782,7 +705,7 @@ async function runStackCheck(rawIds) {
       "Scale & Epistemic Warnings",
       "warm",
       data.scale_warnings.map((w) => `${w.id} [${w.verdict} · ${w.evidence_tier}]`),
-      "All selected techniques are T1–T3 and verified to scale.",
+      "No scale or evidence warnings recorded.",
     ),
   );
   if (data.unknown_ids.length) {
@@ -1020,7 +943,7 @@ function renderLabs() {
         let full = state.labBodies.get(l.id);
         if (!full) {
           const enc = encodeURIComponent(l.id);
-          full = await fetchStaticOrApi(`/static/v1/labs/${enc}.json`, `/api/v1/labs/${enc}`);
+          full = await fetch(`/api/v1/labs/${enc}`).then(res => res.ok ? res.json() : null);
           if (!full) return;
           state.labBodies.set(l.id, full);
         }
@@ -1289,6 +1212,9 @@ async function init() {
     }
   };
 
+  for (const sel of ["#f-backend", "#stack-backend"]) {
+    fillSelect(sel, manifest.taxonomy.hardware_backends, x => x.name);
+  }
   fillSelect("#f-modality", manifest.taxonomy.modalities, (x) => x.name);
   fillSelect("#f-scale", manifest.taxonomy.scale_regimes, (x) => `${x.label} (${x.id})`);
   fillSelect("#f-axis", manifest.taxonomy.optimization_axes, (x) => x.name);
@@ -1300,22 +1226,38 @@ async function init() {
     (x) => `${x.name} (${manifest.category_counts[x.id] ?? 0})`,
   );
 
+  const data = await fetchStaticOrApi("/static/v1/techniques.json", "/api/v1/techniques?limit=1000");
+  state.allTechniques = data.items;
+  index = new TechniqueIndex(state.allTechniques, id => searchText[id]);
+
+  $("#recommend-submit").addEventListener("click", recommendStack);
+  $("#stack-backend").addEventListener("change", () => {
+    $("#stack-result").textContent = "";
+    if ($("#stack-ids-input").value.trim()) runStackCheck($("#stack-ids-input").value);
+  });
+  $("#f-backend").addEventListener("change", () => {
+    $("#stack-backend").value = $("#f-backend").value;
+    $("#stack-result").textContent = "";
+  });
+
   let timer;
   $("#q-input").addEventListener("input", () => {
     clearTimeout(timer);
     timer = setTimeout(fetchTechniques, 120);
   });
 
-  for (const sel of ["#f-modality", "#f-scale", "#f-axis", "#f-tier", "#f-symptom", "#f-category", "#f-sort"]) {
+  for (const sel of ["#f-backend", "#f-modality", "#f-scale", "#f-axis", "#f-tier", "#f-symptom", "#f-category", "#f-sort"]) {
     $(sel).addEventListener("change", fetchTechniques);
   }
 
   $("#reset-filters").addEventListener("click", () => {
     $("#q-input").value = "";
-    for (const sel of ["#f-modality", "#f-scale", "#f-axis", "#f-tier", "#f-symptom", "#f-category"]) {
+    for (const sel of ["#f-backend", "#f-modality", "#f-scale", "#f-axis", "#f-tier", "#f-symptom", "#f-category"]) {
       $(sel).value = "";
     }
-    $("#f-sort").value = "tier";
+    $("#f-sort").value = "relevance";
+    $("#stack-backend").value = "";
+    $("#stack-result").textContent = "";
     fetchTechniques();
   });
 

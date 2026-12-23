@@ -1,3 +1,5 @@
+import { TechniqueIndex, toCard } from "./search-scoring.ts";
+import type { SetupParams } from "./store.ts";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { DB_PATH } from "./build.ts";
@@ -9,46 +11,30 @@ import type {
   RecipeFrontmatter,
   TechniqueFrontmatter,
 } from "./schema.ts";
-import type { CatalogStore, SearchParams, TechniqueCard } from "./store.ts";
+import type { CatalogStore, SearchParams } from "./store.ts";
 
 export type { SearchParams, TechniqueCard } from "./store.ts";
 
-const TIER_RANK_SQL = `CASE t.evidence_tier
-  WHEN 'T1_replicated_ablation' THEN 1
-  WHEN 'T2_single_ablation' THEN 2
-  WHEN 'T3_production_adopted' THEN 3
-  WHEN 'T4_practitioner_lore' THEN 4
-  ELSE 5 END`;
-
-function sanitizeFtsQuery(raw: string): string {
-  const tokens = raw.trim().match(/[\p{L}\p{N}]+(?:[-.][\p{L}\p{N}]+)*/gu) ?? [];
-  if (tokens.length === 0) return "";
-  return tokens.map((t) => `"${t}"*`).join(" ");
-}
-
-function rowToCard(row: { metadata: string }): TechniqueCard {
-  const m = JSON.parse(row.metadata) as TechniqueFrontmatter;
-  return {
-    id: m.id,
-    name: m.name,
-    category: m.category,
-    era: m.era,
-    summary: m.summary,
-    evidence_tier: m.evidence_tier,
-    scaling_verdict: m.scaling_verdict,
-    blast_radius: m.blast_radius ?? "unspecified",
-    modalities: m.modalities,
-    optimizes: m.optimizes,
-    trades_off: m.trades_off,
-    scale_regimes: m.scale_regimes,
-    symptoms_addressed: m.symptoms_addressed,
-    observation_count: m.observations.length,
-    edges: m.edges,
-  };
-}
-
 export class CatalogDB implements CatalogStore {
   private db: DatabaseSync;
+
+  private index?: TechniqueIndex;
+
+  // Catalog files are immutable snapshots. Read the cards once and load bodies
+  // only for entries that survive the structured filters of a text query.
+  private get techniques() {
+    if (!this.index) {
+      const rows = this.db.prepare("SELECT metadata FROM techniques").all() as { metadata: string }[];
+      const metadata = rows.map(row => JSON.parse(row.metadata) as TechniqueFrontmatter);
+      const aliases = new Map(metadata.map(m => [m.id, m.aliases]));
+      const body = this.db.prepare("SELECT body FROM techniques WHERE id = ?");
+      this.index = new TechniqueIndex(metadata.map(toCard), id => ({
+        aliases: aliases.get(id)!,
+        body: body.get(id)!.body as string,
+      }));
+    }
+    return this.index;
+  }
 
   constructor(dbPath: string = DB_PATH) {
     if (!existsSync(dbPath)) {
@@ -61,94 +47,12 @@ export class CatalogDB implements CatalogStore {
     this.db.close();
   }
 
-  searchTechniques(params: SearchParams): { total: number; items: TechniqueCard[] } {
-    const joins: string[] = [];
-    const where: string[] = [];
-    const bind: Array<string | number> = [];
+  searchTechniques(params: SearchParams) {
+    return this.techniques.searchTechniques(params);
+  }
 
-    const ftsQuery = params.q ? sanitizeFtsQuery(params.q) : "";
-    if (ftsQuery) {
-      joins.push("JOIN technique_fts f ON f.id = t.id");
-      where.push("technique_fts MATCH ?");
-      bind.push(ftsQuery);
-    }
-
-    if (params.category) {
-      where.push("(t.category = ? OR EXISTS (SELECT 1 FROM technique_tags tt WHERE tt.technique_id = t.id AND tt.kind = 'secondary_category' AND tt.tag = ?))");
-      bind.push(params.category, params.category);
-    }
-
-    const tagFilters: Array<[string, string | undefined]> = [
-      ["modality", params.modality],
-      ["scale_regime", params.scale],
-      ["axis", params.axis],
-      ["symptom", params.symptom],
-    ];
-    for (const [kind, val] of tagFilters) {
-      if (val) {
-        if (kind === "modality") {
-          where.push("EXISTS (SELECT 1 FROM technique_tags tt WHERE tt.technique_id = t.id AND tt.kind = 'modality' AND (tt.tag = ? OR tt.tag = 'modality-agnostic'))");
-          bind.push(val);
-        } else {
-          where.push("EXISTS (SELECT 1 FROM technique_tags tt WHERE tt.technique_id = t.id AND tt.kind = ? AND tt.tag = ?)");
-          bind.push(kind, val);
-        }
-      }
-    }
-
-    if (params.tier) {
-      where.push("t.evidence_tier = ?");
-      bind.push(params.tier);
-    }
-    if (params.verdict) {
-      where.push("t.scaling_verdict = ?");
-      bind.push(params.verdict);
-    }
-    if (params.blast_radius) {
-      where.push("t.blast_radius = ?");
-      bind.push(params.blast_radius);
-    }
-    if (typeof params.era_min === "number" && Number.isFinite(params.era_min)) {
-      where.push("t.era >= ?");
-      bind.push(params.era_min);
-    }
-    if (typeof params.era_max === "number" && Number.isFinite(params.era_max)) {
-      where.push("t.era <= ?");
-      bind.push(params.era_max);
-    }
-
-    const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
-    const joinSql = joins.join(" ");
-
-    const sort = params.sort ?? (ftsQuery ? "relevance" : "tier");
-    let orderSql = `${TIER_RANK_SQL} ASC, t.era DESC, t.name ASC`;
-    if (sort === "relevance" && ftsQuery) {
-      orderSql = "bm25(technique_fts, 0.0, 10.0, 5.0, 3.0, 1.0) ASC, t.era DESC";
-    } else if (sort === "newest") {
-      orderSql = "t.era DESC, t.name ASC";
-    } else if (sort === "oldest") {
-      orderSql = "t.era ASC, t.name ASC";
-    } else if (sort === "name") {
-      orderSql = "t.name ASC";
-    }
-
-    const rawLimit = typeof params.limit === "number" && Number.isFinite(params.limit) ? Math.trunc(params.limit) : 50;
-    const rawOffset = typeof params.offset === "number" && Number.isFinite(params.offset) ? Math.trunc(params.offset) : 0;
-    const limit = Math.min(Math.max(rawLimit, 1), 1000);
-    const offset = Math.min(Math.max(rawOffset, 0), Number.MAX_SAFE_INTEGER);
-
-    const countRow = this.db
-      .prepare(`SELECT COUNT(*) as total FROM techniques t ${joinSql} ${whereSql}`)
-      .get(...bind) as { total: number };
-
-    const rows = this.db
-      .prepare(`SELECT t.metadata FROM techniques t ${joinSql} ${whereSql} ORDER BY ${orderSql} LIMIT ? OFFSET ?`)
-      .all(...bind, limit, offset) as Array<{ metadata: string }>;
-
-    return {
-      total: countRow.total,
-      items: rows.map(rowToCard),
-    };
+  recommendForSetup(params: SetupParams) {
+    return this.techniques.recommendForSetup(params);
   }
 
   getTechnique(id: string) {
@@ -189,90 +93,8 @@ export class CatalogDB implements CatalogStore {
     };
   }
 
-  checkStack(ids: string[]) {
-    const cleanIds = [...new Set(ids.map((s) => s.trim()).filter(Boolean))];
-    const placeholders = cleanIds.map(() => "?").join(",");
-    if (cleanIds.length === 0) {
-      return {
-        checked_ids: [],
-        unknown_ids: [],
-        conflicts: [],
-        missing_prerequisites: [],
-        active_synergies: [],
-        scale_warnings: [],
-      };
-    }
-
-    const foundRows = this.db
-      .prepare(`SELECT id, name, scaling_verdict, evidence_tier, metadata FROM techniques WHERE id IN (${placeholders})`)
-      .all(...cleanIds) as Array<{ id: string; name: string; scaling_verdict: string; evidence_tier: string; metadata: string }>;
-
-    const foundMap = new Map(foundRows.map((r) => [r.id, r]));
-    const unknownIds = cleanIds.filter((id) => !foundMap.has(id));
-    const validIds = cleanIds.filter((id) => foundMap.has(id));
-    const validSet = new Set(validIds);
-
-    const conflicts: Array<{ a: string; b: string; direction: string }> = [];
-    const missingPrerequisites: Array<{ technique: string; requires: string; requires_name: string }> = [];
-    const activeSynergies: Array<{ a: string; b: string }> = [];
-    const scaleWarnings: Array<{ id: string; verdict: string; evidence_tier: string }> = [];
-
-    if (validIds.length > 0) {
-      const vp = validIds.map(() => "?").join(",");
-      const edges = this.db
-        .prepare(
-          `SELECT e.src_id, e.rel, e.dst_id, t.name as dst_name
-           FROM edges e JOIN techniques t ON t.id = e.dst_id
-           WHERE e.src_id IN (${vp})
-           ORDER BY e.src_id, e.rel, e.dst_id`,
-        )
-        .all(...validIds) as Array<{ src_id: string; rel: string; dst_id: string; dst_name: string }>;
-
-      const seenPair = new Set<string>();
-      for (const e of edges) {
-        if (e.rel === "conflicts_with" && validSet.has(e.dst_id)) {
-          const [a, b] = [e.src_id, e.dst_id].sort();
-          const key = `${a}|${b}`;
-          if (!seenPair.has(`c:${key}`)) {
-            seenPair.add(`c:${key}`);
-            conflicts.push({ a, b, direction: `${a} conflicts_with ${b}` });
-          }
-        } else if (e.rel === "requires" && !validSet.has(e.dst_id)) {
-          missingPrerequisites.push({ technique: e.src_id, requires: e.dst_id, requires_name: e.dst_name });
-        } else if (e.rel === "synergizes_with" && validSet.has(e.dst_id)) {
-          const [a, b] = [e.src_id, e.dst_id].sort();
-          const key = `${a}|${b}`;
-          if (!seenPair.has(`s:${key}`)) {
-            seenPair.add(`s:${key}`);
-            activeSynergies.push({ a, b });
-          }
-        }
-      }
-      conflicts.sort((x, y) => `${x.a}|${x.b}`.localeCompare(`${y.a}|${y.b}`));
-      missingPrerequisites.sort((x, y) => `${x.technique}|${x.requires}`.localeCompare(`${y.technique}|${y.requires}`));
-      activeSynergies.sort((x, y) => `${x.a}|${x.b}`.localeCompare(`${y.a}|${y.b}`));
-
-      for (const id of validIds) {
-        const row = foundMap.get(id)!;
-        if (
-          row.scaling_verdict === "small-scale-only" ||
-          row.scaling_verdict === "untested-at-scale" ||
-          row.evidence_tier === "T4_practitioner_lore" ||
-          row.evidence_tier === "T5_hypothesis_untested"
-        ) {
-          scaleWarnings.push({ id: row.id, verdict: row.scaling_verdict, evidence_tier: row.evidence_tier });
-        }
-      }
-    }
-
-    return {
-      checked_ids: validIds,
-      unknown_ids: unknownIds,
-      conflicts,
-      missing_prerequisites: missingPrerequisites,
-      active_synergies: activeSynergies,
-      scale_warnings: scaleWarnings,
-    };
+  checkStack(ids: string[], backend?: string) {
+    return this.techniques.checkStack(ids, backend);
   }
 
   traceLineage(id: string) {

@@ -17,6 +17,8 @@ export interface TechniqueCard {
   scaling_verdict: string;
   blast_radius: string;
   modalities: string[];
+  hardware_backends: string[];
+  secondary_categories: string[];
   optimizes: string[];
   trades_off: string[];
   scale_regimes: string[];
@@ -26,6 +28,7 @@ export interface TechniqueCard {
 }
 
 export interface SearchParams {
+  backend?: string;
   q?: string;
   category?: string;
   modality?: string;
@@ -42,10 +45,28 @@ export interface SearchParams {
   offset?: number;
 }
 
+export type TechniqueDetail = TechniqueFrontmatter & {
+  rel_path: string;
+  body: string;
+  neighborhood: { outgoing: Neighbor[]; incoming: Neighbor[] };
+  used_in_recipes: Pick<RecipeFrontmatter, "id" | "name" | "year" | "scale_regime">[];
+};
+
+type Neighbor = Pick<TechniqueCard, "id" | "name" | "category" | "era" | "evidence_tier"> & { rel: string };
+
+export type SetupParams = Pick<SearchParams, "scale" | "backend" | "modality" | "axis" | "symptom" | "limit">;
+
 export interface CatalogStore {
   searchTechniques(params: SearchParams): { total: number; items: TechniqueCard[] };
-  getTechnique(id: string): Record<string, unknown> | null;
-  checkStack(ids: string[]): {
+  getTechnique(id: string): TechniqueDetail | null;
+  recommendForSetup(params: SetupParams): {
+    setup: SetupParams;
+    recommendations: TechniqueCard[];
+    stack_check: ReturnType<CatalogStore["checkStack"]>;
+    skipped_conflicts: Array<{ id: string; conflicts_with: string[] }>;
+  };
+  checkStack(ids: string[], backend?: string): {
+    backend_warnings: Array<{ id: string; required_backends: string[]; requested_backend: string; reason: string }>;
     checked_ids: string[];
     unknown_ids: string[];
     conflicts: Array<{ a: string; b: string; direction: string }>;

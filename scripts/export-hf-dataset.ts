@@ -47,6 +47,7 @@ function main() {
     optimizes: t.meta.optimizes,
     trades_off: t.meta.trades_off,
     evidence_tier: t.meta.evidence_tier,
+    hardware_backends: t.meta.hardware_backends,
     scale_regimes: t.meta.scale_regimes,
     scaling_verdict: t.meta.scaling_verdict,
     blast_radius: t.meta.blast_radius ?? null,
