@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import type { CatalogStore, StaticAssetProvider } from "./store.ts";
+import type { CatalogStore, SearchParams, StaticAssetProvider, TechniqueCard } from "./store.ts";
 
 const READ_ONLY_ANNOTATIONS = {
   readOnlyHint: true,
@@ -12,7 +12,7 @@ const READ_ONLY_ANNOTATIONS = {
 
 function jsonResult(data: unknown) {
   return {
-    content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
+    content: [{ type: "text" as const, text: JSON.stringify(data) }],
   };
 }
 
@@ -23,6 +23,76 @@ function errorResult(message: string) {
   };
 }
 
+const filterValue = z.string().trim().min(1).optional();
+const backend = filterValue.describe("Backend ID from get_manifest, e.g. apple-mlx or cuda-ampere-ada");
+const setupFields = {
+  backend,
+  scale: filterValue.describe("Scale regime: tiny-speedrun, small-mid, large, frontier"),
+  modality: filterValue.describe("Modality ID, e.g. text, vision, audio, robotics-action"),
+  axis: filterValue.describe("Optimization axis, e.g. compute-efficiency, sample-efficiency, stability"),
+  symptom: filterValue.describe("Symptom ID, e.g. loss-spike or logit-explosion"),
+  scale_regime: filterValue.describe("Alias for scale"),
+  hardware_backend: filterValue.describe("Alias for backend. Use a backend ID, not a GPU model."),
+  optimizes: filterValue.describe("Alias for axis"),
+  compact: z.boolean().optional().describe("Use true for discovery. Omit graph edges and secondary details."),
+};
+// Keep Unicode property escapes out of the JSON schema for clients using other regex dialects.
+const searchText = z.string().trim()
+  .refine(value => /[\p{L}\p{N}]/u.test(value), "Supply a search term or omit q to browse")
+  .optional();
+const aliases = { query: "q", scale_regime: "scale", hardware_backend: "backend", optimizes: "axis" } as const;
+
+const taxonomyFields = {
+  backend: "hardware_backends", scale: "scale_regimes", modality: "modalities",
+  axis: "optimization_axes", symptom: "symptoms", category: "categories",
+  tier: "evidence_tiers", verdict: "scaling_verdicts", blast_radius: "blast_radius",
+} as const;
+
+function retrievalSchema<T extends z.ZodRawShape>(shape: T) {
+  return z.object(shape, {
+    errorMap: (issue, ctx) => ({
+      message: issue.code === "unrecognized_keys"
+        ? `${ctx.defaultError}. Supported keys are ${Object.keys(shape).join(", ")}.`
+        : ctx.defaultError,
+    }),
+  }).strict();
+}
+
+function retrievalParams(args: SearchParams & Partial<Record<keyof typeof aliases, string>>, assets?: StaticAssetProvider) {
+  const filters = { ...args };
+  const mapped: Record<string, string> = {};
+  for (const alias of Object.keys(aliases) as (keyof typeof aliases)[]) {
+    const field = aliases[alias];
+    const value = filters[alias];
+    if (value === undefined) continue;
+    if (filters[field] !== undefined && filters[field].toLowerCase() !== value.toLowerCase()) {
+      throw new Error(`Conflicting arguments "${field}" and "${alias}". Send only "${field}".`);
+    }
+    filters[field] ??= value;
+    delete filters[alias];
+    mapped[alias] = field;
+  }
+  // Unknown backends otherwise match every portable entry and look like a successful filter.
+  const manifest = assets?.getManifestJson();
+  if (manifest) {
+    const { taxonomy } = JSON.parse(manifest);
+    for (const key of Object.keys(taxonomyFields) as (keyof typeof taxonomyFields)[]) {
+      const value = filters[key];
+      if (value === undefined) continue;
+      const choices: string[] = taxonomy[taxonomyFields[key]].map(({ id }: { id: string }) => id);
+      const id = choices.find(choice => choice.toLowerCase() === value.toLowerCase());
+      if (!id) throw new Error(`Unknown ${key} "${value}". Choose one of ${choices.join(", ")}.`);
+      filters[key] = id;
+    }
+  }
+  return { applied_filters: filters, ...(Object.keys(mapped).length > 0 && { aliased_params: mapped }) };
+}
+
+function compactCard(t: TechniqueCard) {
+  const { id, name, category, era, summary, evidence_tier, scaling_verdict, scale_regimes, hardware_backends } = t;
+  return { id, name, category, era, summary, evidence_tier, scaling_verdict, scale_regimes, hardware_backends };
+}
+
 export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvider): McpServer {
   const server = new McpServer({
     name: "pretrain-index",
@@ -30,8 +100,6 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
   });
 
   // --- Tools ---
-  const backend = z.string().optional().describe("Hardware backend ID from get_manifest, e.g. apple-mlx or cuda-hopper-blackwell");
-
   server.registerTool(
     "get_manifest",
     {
@@ -63,43 +131,28 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     "search_techniques",
     {
       title: "Search Pre-training Techniques",
-      description:
-        "Ranked full-text search and multi-facet filtering across all 357+ pre-training techniques spanning text, vision, audio, video, native multimodal, world models, robotics/VLA, and bio/scientific pre-training.",
-      inputSchema: {
-        q: z.string().optional().describe("Full-text query (e.g. 'logit explosion', 'rectified flow', 'muon')"),
-        backend,
-        category: z.string().optional().describe("Category slug (e.g. 'attention-mechanisms', 'scientific-robotics')"),
-        modality: z
-          .string()
-          .optional()
-          .describe("Modality slug: text, vision, audio, video, multimodal, world-models, robotics-action, bio-scientific"),
-        scale: z.string().optional().describe("Scale regime: tiny-speedrun, small-mid, large, frontier"),
-        axis: z
-          .string()
-          .optional()
-          .describe("Optimization axis: sample-efficiency, compute-efficiency, systems-throughput, stability, downstream-inference"),
-        tier: z
-          .string()
-          .optional()
-          .describe("Evidence tier: T1_replicated_ablation, T2_single_ablation, T3_production_adopted, T4_practitioner_lore, T5_hypothesis_untested"),
-        verdict: z
-          .string()
-          .optional()
-          .describe("Scaling verdict: scales-up, small-scale-only, large-scale-only, regime-dependent, untested-at-scale"),
-        blast_radius: z
-          .string()
-          .optional()
-          .describe("Blast radius: config-only, local-module, optimizer-loop, distributed-kernel, data-pipeline"),
-        symptom: z.string().optional().describe("Failure symptom slug (e.g. 'loss-spike', 'logit-explosion')"),
+      description: "Rank pre-training techniques. Start with q, compact: true and a small limit. Use get_technique for details.",
+      inputSchema: retrievalSchema({
+        ...setupFields,
+        q: searchText.describe("Full-text query, e.g. logit explosion, rectified flow, muon"),
+        query: searchText.describe("Alias for q"),
+        category: filterValue.describe("Category slug, e.g. attention-mechanisms"),
+        tier: filterValue.describe("Evidence tier: T1_replicated_ablation, T2_single_ablation, T3_production_adopted, T4_practitioner_lore, T5_hypothesis_untested"),
+        verdict: filterValue.describe("Scaling verdict: scales-up, small-scale-only, large-scale-only, regime-dependent, untested-at-scale"),
+        blast_radius: filterValue.describe("Blast radius: config-only, local-module, optimizer-loop, distributed-kernel, data-pipeline"),
         era_min: z.number().int().optional().describe("Minimum introduction year"),
         era_max: z.number().int().optional().describe("Maximum introduction year"),
         sort: z.enum(["relevance", "newest", "oldest", "tier", "name"]).optional(),
         limit: z.number().int().min(1).max(1000).optional().describe("Max results (default 50, max 1000)"),
         offset: z.number().int().min(0).optional(),
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async args => jsonResult(store.searchTechniques(args)),
+    async ({ compact, ...args }) => {
+      const info = retrievalParams(args, assets);
+      const result = store.searchTechniques(info.applied_filters);
+      return jsonResult({ ...info, total: result.total, items: compact ? result.items.map(compactCard) : result.items });
+    },
   );
 
   server.registerTool(
@@ -289,18 +342,19 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     "recommend_for_setup",
     {
       title: "Recommend a Pre-training Stack",
-      description: "Rank compatible techniques by evidence and scaling verdict. Returns a conflict-free stack, missing prerequisites and skipped conflicts.",
-      inputSchema: {
-        backend,
-        scale: z.string().optional(),
-        modality: z.string().optional(),
-        axis: z.string().optional(),
-        symptom: z.string().optional(),
+      description: "Rank a compatible stack. Use compact: true for short cards. Always includes prerequisites and conflicts.",
+      inputSchema: retrievalSchema({
+        ...setupFields,
         limit: z.number().int().min(1).max(25).optional().describe("Number of recommendations (default 10)"),
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async args => jsonResult(store.recommendForSetup(args)),
+    async ({ compact, ...args }) => {
+      const info = retrievalParams(args, assets);
+      const result = store.recommendForSetup(info.applied_filters);
+      const cards = result.recommendations;
+      return jsonResult({ ...info, ...result, recommendations: compact ? cards.map(compactCard) : cards });
+    },
   );
 
   // --- Resources ---

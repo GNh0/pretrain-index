@@ -12,6 +12,8 @@ const aliasGroups = [
   ["mtp", "multi token prediction"],
   ["fp4", "nvfp4", "mxfp4"],
   ["fp8", "mxfp8", "blockwise"],
+  ["language model", "language models", "llm", "llms"],
+  ["byte level", "raw bytes", "byte latent", "byte based"],
   ["bpb", "bits per byte"],
   ["moe", "mixture of experts", "router"],
   ["mlx", "apple mlx", "apple silicon"],
@@ -37,6 +39,15 @@ const aliasGroups = [
   ["adamw", "decoupled weight decay"],
   ["tp", "tensor parallelism"],
 ];
+// Treat scale phrases as relevance hints. Only an explicit filter excludes other regimes.
+const scaleHints = new Map([
+  ["small scale", "tiny-speedrun"], ["tiny scale", "tiny-speedrun"],
+  ["large scale", "large"], ["frontier scale", "frontier"],
+]);
+const genericTerms = new Set([
+  "model", "models", "language model", "language models", "pretraining", "training",
+  "efficiency", "method", "methods", "how", "to", "train", "a", "the", "for", "with", "in", "of", "on",
+]);
 const aliases = new Map(aliasGroups.flatMap(group => group.map(term => [term, group] as const)));
 const longest = Math.max(...Array.from(aliases.keys(), term => term.split(" ").length));
 
@@ -51,7 +62,11 @@ function concepts(query: string) {
   const result = new Set<string>();
   for (let i = 0; i < parts.length;) {
     let end = Math.min(parts.length, i + longest);
-    while (end > i + 1 && !aliases.has(parts.slice(i, end).join(" "))) end--;
+    while (end > i + 1) {
+      const phrase = parts.slice(i, end).join(" ");
+      if (aliases.has(phrase) || scaleHints.has(phrase)) break;
+      end--;
+    }
     result.add(parts.slice(i, end).join(" "));
     i = end;
   }
@@ -159,7 +174,13 @@ export class TechniqueIndex {
 
   searchTechniques(params: SearchParams) {
     const query = params.q ?? "";
-    const groups = concepts(query);
+    const terms = concepts(query);
+    const hint = terms.map(([term]) => scaleHints.get(term)).find(Boolean);
+    const specific = terms.filter(([term]) => !scaleHints.has(term) && !genericTerms.has(term));
+    const generalLM = !params.modality && !specific.length && terms.some(([term]) => term.startsWith("language model"));
+    // Keep literal searches intact. In longer prompts, context words must not
+    // exclude a strong match or outvote a rare phrase in a title.
+    const groups = specific.length && (hint || terms.length >= 3) ? specific : terms;
     const candidates = this.filter(params);
     const scores = new Map<string, number>();
     let items = candidates;
@@ -188,7 +209,9 @@ export class TechniqueIndex {
         const matched = hits.filter(Boolean).length;
         if (!matched) continue;
         const score = hits.reduce((sum, hit, i) => sum + hit * idf[i], 0);
-        scores.set(t.id, normalize(t.id) === exactId ? Number.MAX_SAFE_INTEGER : score * matched / groups.length);
+        const scaleBoost = !params.scale && hint && t.scale_regimes.includes(hint) ? 1.25 : 1;
+        const domainBoost = generalLM && !t.modalities.includes("text") && !t.modalities.includes("modality-agnostic") ? 0.5 : 1;
+        scores.set(t.id, normalize(t.id) === exactId ? Number.MAX_SAFE_INTEGER : score * scaleBoost * domainBoost * matched / groups.length);
         (matched === groups.length ? full : partial).push(t);
       }
       items = full.length ? full : partial;

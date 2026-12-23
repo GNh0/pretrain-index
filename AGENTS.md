@@ -18,6 +18,7 @@ Use progressive disclosure: fetch the manifest or compact index first, then read
 - Or grep directly in `techniques/`, `recipes/`, `labs/`, `playbooks/`, `open-problems/`.
 
 ### HTTP API, MCP & Static Fast-Paths (when server or Worker is running)
+- For MCP discovery, call `search_techniques` with `{"q":"grouped query attention","scale":"tiny-speedrun","limit":5,"compact":true}`. Check `applied_filters` and use `get_technique` for details. `recommend_for_setup` also supports `compact: true`. Use backend IDs from `get_manifest`.
 - `POST /mcp` — Stateless Streamable HTTP Model Context Protocol server (14 tools + 3 resources; also available over local stdio via `npm run mcp`)
 - `GET /AGENTS.md` — this file
 - `GET /llms.txt` — compact routing guide

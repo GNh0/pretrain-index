@@ -63,6 +63,16 @@ npm run cli -- lab deepseek
 
 Exposes **14 read-only tools** (`get_manifest`, `search_techniques`, `recommend_for_setup`, `get_technique`, `check_stack`, `trace_lineage`, `diagnose_symptom`, `list_recipes`, `get_recipe`, `diff_recipes`, `list_playbooks`, `list_open_problems`, `list_labs`, `get_lab`) and **3 resources** (`manifest`, `agents-playbook`, `lite-graph`).
 
+Start discovery with a small page of compact cards. For example, call `search_techniques` with these arguments.
+
+```json
+{"q":"grouped query attention","scale":"tiny-speedrun","modality":"text","limit":5,"compact":true}
+```
+
+Natural-language scale phrases influence ranking. An explicit `scale` restricts results to that regime. Use `get_manifest` for valid filter IDs. Both `search_techniques` and `recommend_for_setup` return full cards by default. With `compact: true`, they keep the summary, evidence tier, scaling verdict, scale regimes and backends while omitting edges and secondary fields. Recommendation reports still include stack checks. Fetch the full entry with `get_technique` before implementing a change.
+
+Both tools echo canonical arguments in `applied_filters` and record any aliases in `aliased_params`. They accept `scale_regime` for `scale`, `hardware_backend` for `backend` and `optimizes` for `axis`. Search also accepts `query` for `q`. Unknown keys and conflicting values return a tool error. Omit the search term to browse by filters alone.
+
 - **Local stdio:**
   ```json
   {

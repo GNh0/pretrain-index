@@ -203,6 +203,22 @@ describe("pretrain-index corpus & engine", () => {
     const { TechniqueIndex } = await import("../.generated/static/search-scoring.js");
     const extra = JSON.parse(readFileSync(".generated/static/search-text.json", "utf8"));
     const browser = new TechniqueIndex(memStore.searchTechniques({ limit: 1000 }).items, (id: string) => extra[id]);
+    for (const [q, first] of [
+      ["Muon optimizer small language model pretraining", "muon-optimizer"],
+      ["Muon orthogonal momentum optimizer speedrun", "muon-optimizer"],
+      ["small scale byte-level language model pretraining efficiency", "byte-latent-and-dynamic-patching"],
+      ["protein language model pretraining", "protein-language-model-pretraining-esm"],
+      ["how to train a small language model with grouped query attention", "grouped-query-attention"],
+      ["attention for long context language models", "rope-and-long-context-scaling-laws"],
+    ]) {
+      const result = db.searchTechniques({ q });
+      assert.equal(result.items[0]?.id, first, q);
+      assert.deepEqual(memStore.searchTechniques({ q }), result, q);
+      assert.deepEqual(browser.searchTechniques({ q }), result, q);
+    }
+    const strictScale = db.searchTechniques({ q: "large scale byte-level model efficiency", scale: "tiny-speedrun" });
+    assert.ok(strictScale.total > 0 && strictScale.items.every(t => t.scale_regimes.includes("tiny-speedrun")));
+    assert.ok(db.searchTechniques({ q: "language model pretraining" }).items[0].modalities.includes("text"));
     for (const [q, id] of [
       ["mla", "multi-head-latent-attention"], ["multi head latent attention", "multi-head-latent-attention"],
       ["fp4", "nvfp4-fp4-pretraining"], ["bpb", "bpb-and-scaling-ladder-evals"],
@@ -232,6 +248,19 @@ describe("pretrain-index corpus & engine", () => {
       assert.deepEqual(db.searchTechniques(params), memStore.searchTechniques(params));
       assert.deepEqual(browser.searchTechniques(params), db.searchTechniques(params));
     }
+  });
+
+  it("uses scale phrases as soft preferences and explicit scales as hard constraints", () => {
+    const techniques = ["tiny-speedrun", "large"].map((scale, i) => ({
+      ...bundle.techniques[0],
+      meta: { ...bundle.techniques[0].meta, id: `filter-probe-${i}`, name: "Filter probe", scale_regimes: [scale] },
+    }));
+    const store = new MemoryCatalogStore({ ...bundle, techniques, edges: [] });
+    const small = store.searchTechniques({ q: "small scale filter-probe" });
+    const large = store.searchTechniques({ q: "large-scale filter-probe" });
+    assert.deepEqual(small.items.map(t => t.id), ["filter-probe-0", "filter-probe-1"]);
+    assert.deepEqual(large.items.map(t => t.id), ["filter-probe-1", "filter-probe-0"]);
+    assert.deepEqual(store.searchTechniques({ q: "small scale filter-probe", scale: "large" }).items, large.items.slice(0, 1));
   });
 
   it("penalizes scale mismatches, skips conflicts and fills remaining slots", () => {
@@ -298,8 +327,58 @@ describe("pretrain-index corpus & engine", () => {
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
         });
         const json = await rpc.json() as { result: { content: Array<{ text: string }> } };
-        assert.deepEqual(JSON.parse(json.result.content[0].text), expected);
+        const payload = JSON.parse(json.result.content[0].text);
+        assert.deepEqual(payload, name === "check_stack" ? expected : { ...expected, applied_filters: args });
       }
+    }
+  });
+
+  it("normalizes MCP aliases, explains failed filters and keeps compact results in rank order", async () => {
+    for (const app of [createApp(db, createNodeAssetProvider()), createApp(memStore, createBundleAssetProvider(bundle))]) {
+      async function call(name: string, args: Record<string, unknown>, error?: RegExp) {
+        const res = await app.request("/mcp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+        });
+        const { result } = await res.json() as { result: { isError?: boolean; content: { text: string }[] } };
+        const text = result.content[0].text;
+        assert.equal(Boolean(result.isError), Boolean(error), text.slice(0, 180));
+        if (error) return assert.match(text, error);
+        return JSON.parse(text);
+      }
+      const search = "search_techniques";
+      const recommend = "recommend_for_setup";
+      const q = "Muon orthogonal momentum optimizer speedrun";
+      const { items, total, applied_filters, aliased_params } = await call(search, { query: q, limit: 6 });
+      assert.equal(items[0].id, "muon-optimizer");
+      assert.deepEqual({ items, total }, db.searchTechniques({ q, limit: 6 }));
+      assert.deepEqual(applied_filters, { q, limit: 6 });
+      assert.deepEqual(aliased_params, { query: "q" });
+      assert.deepEqual((await call(search, { query: q, q, limit: 6 })).items, items);
+      const aliases = { scale_regime: "tiny-speedrun", hardware_backend: "cuda-ampere-ada", optimizes: "compute-efficiency" };
+      const filters = { scale: "tiny-speedrun", backend: "cuda-ampere-ada", axis: "compute-efficiency" };
+      for (const [name, key] of [[search, "items"], [recommend, "recommendations"]]) {
+        const full = await call(name, filters);
+        const brief = await call(name, { ...aliases, compact: true });
+        assert.deepEqual(brief.applied_filters, filters);
+        assert.deepEqual(brief.aliased_params, { scale_regime: "scale", hardware_backend: "backend", optimizes: "axis" });
+        assert.ok(brief[key].length > 0);
+        assert.deepEqual(brief[key].map(t => t.id), full[key].map(t => t.id));
+        assert.ok(full[key][0].edges && !brief[key][0].edges);
+        assert.ok(brief[key].every(t => t.evidence_tier && t.scale_regimes.includes(filters.scale)));
+        assert.ok(JSON.stringify(brief[key]).length < JSON.stringify(full[key]).length);
+        if (name === recommend) assert.deepEqual(brief.stack_check, full.stack_check);
+        await call(name, { scale: "large", scale_regime: "tiny-speedrun" }, /Conflicting.*scale/);
+        await call(name, { hardware_backend: "RTX 3090" }, /Unknown backend.*cuda-ampere-ada/);
+        await call(name, { scal: "tiny-speedrun" }, /Unrecognized.*scal/);
+      }
+      await call(search, { q, query: "different" }, /Conflicting.*query/);
+      await call(search, { query: "  " }, /search term/);
+      await call(search, { querry: "muon" }, /Unrecognized.*querry.*Supported keys.*query/);
+      await call(search, { scale_regime: "tinyish" }, /Unknown scale.*tiny-speedrun/);
+      await call(recommend, { scale_regime: "tiny-speedrun", hardware: "RTX 3090", params: 12000000, duration_s: 300 },
+        /Unrecognized.*hardware.*params.*duration_s/);
     }
   });
 
