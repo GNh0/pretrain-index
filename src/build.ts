@@ -40,7 +40,19 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
   mkdirSync(GENERATED_DIR, { recursive: true });
   mkdirSync(STATIC_DIR, { recursive: true });
 
-  const tmpPath = `${DB_PATH}.tmp`;
+  const tmpSuffix = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+  const atomicWriteFileSync = (targetPath: string, content: string) => {
+    const tmpFile = `${targetPath}.${tmpSuffix}.tmp`;
+    try {
+      writeFileSync(tmpFile, content);
+      renameSync(tmpFile, targetPath);
+    } catch (err) {
+      rmSync(tmpFile, { force: true });
+      throw err;
+    }
+  };
+
+  const tmpPath = `${DB_PATH}.${tmpSuffix}.tmp`;
   rmSync(tmpPath, { force: true });
 
   const db = new DatabaseSync(tmpPath);
@@ -472,9 +484,9 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
     const indexJsonl = indexLines.join("\n") + (indexLines.length ? "\n" : "");
     const graphJson = JSON.stringify({ version: taxonomy.version, nodes: graphNodes, edges: graphEdges }, null, 2);
 
-    writeFileSync(resolve(STATIC_DIR, "manifest.json"), manifestJson);
-    writeFileSync(resolve(STATIC_DIR, "index.jsonl"), indexJsonl);
-    writeFileSync(resolve(STATIC_DIR, "graph.json"), graphJson);
+    atomicWriteFileSync(resolve(STATIC_DIR, "manifest.json"), manifestJson);
+    atomicWriteFileSync(resolve(STATIC_DIR, "index.jsonl"), indexJsonl);
+    atomicWriteFileSync(resolve(STATIC_DIR, "graph.json"), graphJson);
 
     const llmsTxt = `# pretrain-index
 > A Markdown-first, agent-optimized index and lite-graph of foundation model pre-training techniques across all eras, scales, and modalities.
@@ -502,7 +514,7 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
 - [Symptom Diagnosis](/api/v1/diagnose/loss-spike): Ranked interventions & playbooks for live training failures.
 - [Recipe Diff](/api/v1/recipes): Compare composed training stacks across eras and scales.
 `;
-    writeFileSync(resolve(STATIC_DIR, "llms.txt"), llmsTxt);
+    atomicWriteFileSync(resolve(STATIC_DIR, "llms.txt"), llmsTxt);
 
     // Emit self-contained Worker bundle for zero-cold-start Cloudflare Workers edge deployment
     const sourceRowsRaw = db
@@ -562,11 +574,11 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
     }).outputText;
     webAssets["search-scoring.js"] = { content: engine, contentType: "text/javascript; charset=utf-8" };
-    writeFileSync(resolve(STATIC_DIR, "search-scoring.js"), engine);
+    atomicWriteFileSync(resolve(STATIC_DIR, "search-scoring.js"), engine);
     const searchText = Object.fromEntries(corpus.techniques.map(({ meta, body }) => [
       meta.id, { aliases: meta.aliases, body },
     ]));
-    writeFileSync(resolve(STATIC_DIR, "search-text.json"), JSON.stringify(searchText));
+    atomicWriteFileSync(resolve(STATIC_DIR, "search-text.json"), JSON.stringify(searchText));
 
     const workerBundle = {
       techniques: corpus.techniques.map((t) => ({
@@ -590,11 +602,16 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
         web: webAssets,
       },
     };
-    writeFileSync(WORKER_BUNDLE_PATH, JSON.stringify(workerBundle));
-  } finally {
-    db.close();
+    atomicWriteFileSync(WORKER_BUNDLE_PATH, JSON.stringify(workerBundle));
+  } catch (err) {
+    try {
+      db.close();
+    } catch {}
+    rmSync(tmpPath, { force: true });
+    throw err;
   }
 
+  db.close();
   renameSync(tmpPath, DB_PATH);
   return {
     techniques: corpus.techniques.length,
