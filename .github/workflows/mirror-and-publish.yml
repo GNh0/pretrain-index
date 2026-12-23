@@ -48,7 +48,7 @@ jobs:
           printf '%s\n' "$CODEBERG_DEPLOY_KEY" > ~/.ssh/codeberg_deploy_key
           chmod 600 ~/.ssh/codeberg_deploy_key
           ssh-keyscan -H codeberg.org >> ~/.ssh/known_hosts
-          git fetch origin +refs/heads/main:refs/remotes/origin/main --tags
+          git fetch --force origin +refs/heads/main:refs/remotes/origin/main --tags
           GIT_SSH_COMMAND="ssh -i ~/.ssh/codeberg_deploy_key -o IdentitiesOnly=yes" \
             git push --force git@codeberg.org:Sudhendra/pretrain-index.git \
             refs/remotes/origin/main:refs/heads/main --tags
