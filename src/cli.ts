@@ -1,30 +1,55 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { buildCatalog, DB_PATH, STATIC_DIR } from "./build.ts";
 import { CatalogDB } from "./db.ts";
 import { validateCorpus } from "./parser.ts";
 
-const args = process.argv.slice(2);
-const cmd = args[0];
+const CLI_OPTIONS = {
+  help: { type: "boolean", short: "h", default: false },
+  json: { type: "boolean", default: false },
+  backend: { type: "string" },
+  category: { type: "string" },
+  modality: { type: "string" },
+  scale: { type: "string" },
+  axis: { type: "string" },
+  tier: { type: "string" },
+  verdict: { type: "string" },
+  symptom: { type: "string" },
+  limit: { type: "string" },
+  offset: { type: "string" },
+  accelerator: { type: "string" },
+  openness: { type: "string" },
+} as const;
 
-function getFlag(name: string): string | undefined {
-  const idx = args.indexOf(`--${name}`);
-  if (idx === -1 || idx + 1 >= args.length) return undefined;
-  return args[idx + 1];
+let parsed: ReturnType<typeof parseArgs<{ options: typeof CLI_OPTIONS; allowPositionals: true }>>;
+try {
+  parsed = parseArgs({
+    args: process.argv.slice(2),
+    options: CLI_OPTIONS,
+    allowPositionals: true,
+  });
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
 }
 
-function positionals() {
-  const values = [];
-  for (let i = 1; i < args.length; i++) {
-    if (args[i] === "--json") continue;
-    if (args[i].startsWith("--")) i++;
-    else values.push(args[i]);
+const [cmd, ...positionals] = parsed.positionals;
+const flags = parsed.values;
+const asJson = flags.json;
+
+function parseIntegerFlag(name: string, raw: string | undefined, min: number): number | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  const value = Number(trimmed);
+  if (!trimmed || !Number.isInteger(value) || value < min) {
+    const expectation = min === 1 ? "a positive integer" : "a non-negative integer";
+    console.error(`Invalid --${name} value "${raw}": expected ${expectation}.`);
+    process.exit(1);
   }
-  return values;
+  return value;
 }
-
-const asJson = args.includes("--json");
 
 function printHelp() {
   console.log(`pretrain-index CLI — agent-optimized pre-training lookup & lite-graph tool
@@ -44,7 +69,7 @@ Usage:
   pretrain-index build`);
 }
 
-if (!cmd || cmd === "-h" || cmd === "--help") {
+if (!cmd || flags.help) {
   printHelp();
   process.exit(0);
 }
@@ -75,25 +100,24 @@ if (cmd === "manifest") {
 const db = new CatalogDB(DB_PATH);
 try {
   const setup = {
-    backend: getFlag("backend"),
-    modality: getFlag("modality"),
-    scale: getFlag("scale"),
-    axis: getFlag("axis"),
-    symptom: getFlag("symptom"),
-    limit: getFlag("limit") ? Number(getFlag("limit")) : undefined,
+    backend: flags.backend,
+    modality: flags.modality,
+    scale: flags.scale,
+    axis: flags.axis,
+    symptom: flags.symptom,
+    limit: parseIntegerFlag("limit", flags.limit, 1),
   };
   if (cmd === "recommend") {
     console.log(JSON.stringify(db.recommendForSetup(setup), null, 2));
   } else if (cmd === "search") {
-    const positional = positionals();
-    const q = positional.join(" ").trim() || undefined;
+    const q = positionals.join(" ").trim() || undefined;
     const res = db.searchTechniques({
       q,
-      category: getFlag("category"),
+      category: flags.category,
       ...setup,
-      offset: Number(getFlag("offset") ?? 0),
-      tier: getFlag("tier"),
-      verdict: getFlag("verdict"),
+      offset: parseIntegerFlag("offset", flags.offset, 0) ?? 0,
+      tier: flags.tier,
+      verdict: flags.verdict,
     });
     if (asJson) {
       console.log(JSON.stringify(res, null, 2));
@@ -106,8 +130,11 @@ try {
       }
     }
   } else if (cmd === "get") {
-    const id = args[1];
-    if (!id) throw new Error("Missing technique id");
+    const id = positionals[0];
+    if (!id) {
+      console.error("Missing technique id");
+      process.exit(1);
+    }
     const item = db.getTechnique(id);
     if (!item) {
       console.error(`Technique "${id}" not found.`);
@@ -130,9 +157,12 @@ try {
       console.log(item.body);
     }
   } else if (cmd === "diagnose") {
-    const symptom = args[1];
-    if (!symptom) throw new Error("Missing symptom id (e.g. loss-spike)");
-    const res = db.diagnoseSymptom(symptom, getFlag("scale"));
+    const symptom = positionals[0];
+    if (!symptom) {
+      console.error("Missing symptom id (e.g. loss-spike)");
+      process.exit(1);
+    }
+    const res = db.diagnoseSymptom(symptom, flags.scale);
     if (asJson) {
       console.log(JSON.stringify(res, null, 2));
     } else {
@@ -145,14 +175,15 @@ try {
       }
     }
   } else if (cmd === "check-stack") {
-    const ids = positionals()
-      .flatMap((a) => a.split(","))
-      .filter(Boolean);
+    const ids = positionals.flatMap((a) => a.split(",")).filter(Boolean);
     const res = db.checkStack(ids, setup.backend);
     console.log(JSON.stringify(res, null, 2));
   } else if (cmd === "lineage") {
-    const id = args[1];
-    if (!id) throw new Error("Missing technique id");
+    const id = positionals[0];
+    if (!id) {
+      console.error("Missing technique id");
+      process.exit(1);
+    }
     const res = db.traceLineage(id);
     if (!res) {
       console.error(`Technique "${id}" not found.`);
@@ -160,8 +191,11 @@ try {
     }
     console.log(JSON.stringify(res, null, 2));
   } else if (cmd === "diff-recipes") {
-    const [a, b] = [args[1], args[2]];
-    if (!a || !b) throw new Error("Provide two recipe ids: diff-recipes <a-id> <b-id>");
+    const [a, b] = positionals;
+    if (!a || !b) {
+      console.error("Provide two recipe ids: diff-recipes <a-id> <b-id>");
+      process.exit(1);
+    }
     const res = db.diffRecipes(a, b);
     if (!res) {
       console.error(`Recipe "${a}" or "${b}" not found.`);
@@ -169,9 +203,8 @@ try {
     }
     console.log(JSON.stringify(res, null, 2));
   } else if (cmd === "labs") {
-    const positional = positionals();
-    const q = positional.join(" ").trim() || undefined;
-    const labs = db.listLabs({ q, accelerator: getFlag("accelerator"), openness: getFlag("openness") });
+    const q = positionals.join(" ").trim() || undefined;
+    const labs = db.listLabs({ q, accelerator: flags.accelerator, openness: flags.openness });
     if (asJson) {
       console.log(JSON.stringify({ items: labs }, null, 2));
     } else {
@@ -182,8 +215,11 @@ try {
       }
     }
   } else if (cmd === "lab") {
-    const id = args[1];
-    if (!id) throw new Error("Missing lab id (e.g. deepseek, google-deepmind, anthropic)");
+    const id = positionals[0];
+    if (!id) {
+      console.error("Missing lab id (e.g. deepseek, google-deepmind, anthropic)");
+      process.exit(1);
+    }
     const lab = db.getLab(id);
     if (!lab) {
       console.error(`Lab "${id}" not found.`);
