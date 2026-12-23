@@ -1,6 +1,7 @@
 ---
 id: expert-coupling-correlated-placement
 name: "Expert Coupling (Correlated Placement & Cross-Layer Token Shuffling)"
+hardware_backends: [cuda-multi-node, amd-rocm]
 category: parallelism-communication
 modalities:
   - text

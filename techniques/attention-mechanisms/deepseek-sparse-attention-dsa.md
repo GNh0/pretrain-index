@@ -1,6 +1,7 @@
 ---
 id: deepseek-sparse-attention-dsa
 name: "DeepSeek Sparse Attention (DSA) & Lightning Indexer"
+hardware_backends: [cuda-hopper-blackwell]
 category: attention-mechanisms
 modalities:
   - text

@@ -1,6 +1,7 @@
 ---
 id: ncclx-ctran-host-driven-collectives
 name: "NCCLX & CTran: Host-Driven SM-Free Collective Transport"
+hardware_backends: [cuda-multi-node]
 category: parallelism-communication
 modalities:
   - modality-agnostic

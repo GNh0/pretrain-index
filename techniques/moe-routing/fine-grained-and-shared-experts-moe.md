@@ -1,6 +1,7 @@
 ---
 id: fine-grained-and-shared-experts-moe
 name: "Fine-Grained Expert Segmentation & Shared Expert Isolation (DeepSeekMoE)"
+hardware_backends: [hardware-agnostic, cuda-multi-node]
 category: moe-routing
 modalities:
   - text

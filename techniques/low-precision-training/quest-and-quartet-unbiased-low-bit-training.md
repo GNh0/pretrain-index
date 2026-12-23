@@ -1,6 +1,7 @@
 ---
 id: quest-and-quartet-unbiased-low-bit-training
 name: "Hadamard + Unbiased Gradient Estimators for 1-Bit–4-Bit Training (QuEST, Quartet & Quartet II)"
+hardware_backends: [cuda-hopper-blackwell]
 category: low-precision-training
 modalities:
   - text

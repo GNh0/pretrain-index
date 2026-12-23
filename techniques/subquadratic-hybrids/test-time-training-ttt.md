@@ -1,6 +1,7 @@
 ---
 id: test-time-training-ttt
 name: "Test-Time Training Layers (TTT-Linear, TTT-MLP & TTT-E2E)"
+hardware_backends: [hardware-agnostic, tpu]
 category: subquadratic-hybrids
 modalities:
   - text

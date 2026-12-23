@@ -1,6 +1,7 @@
 ---
 id: dion-and-dion2-distributed-orthonormalized
 name: "Dion & Dion2 (Sharding-Friendly Distributed Orthonormalized Updates)"
+hardware_backends: [cuda-ampere-ada]
 category: optimizers
 modalities:
   - modality-agnostic

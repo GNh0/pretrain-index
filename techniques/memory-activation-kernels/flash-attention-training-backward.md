@@ -1,6 +1,7 @@
 ---
 id: flash-attention-training-backward
 name: IO-Aware Tiled Attention & FlashAttention-2/3 Backward Pass
+hardware_backends: [cuda-ampere-ada, cuda-hopper-blackwell]
 category: memory-activation-kernels
 modalities:
   - modality-agnostic
@@ -71,6 +72,8 @@ sources:
 ---
 
 ## Mechanism
+
+Ampere supports the FA2 path. The FA3 path described here requires Hopper features including TMA and WGMMA.
 
 Standard attention writes the `[B, H, S, S]` score and softmax probability matrices to HBM, making it severely memory-bandwidth bound and quadratic in activation memory (`O(S^2)`). FlashAttention tiles `Q, K, V` into on-chip SRAM blocks and maintains running online softmax statistics `(m_i, l_i)` so the `S × S` matrix is **never written to HBM**. During the backward pass, instead of storing `P ∈ R^{S×S}`, the kernel stores only the `O(S)` vector `L = logsumexp(Q K^T)` and recomputes `P` inside SRAM on the fly—trading cheap extra compute for massive HBM savings and net wall-clock speedup.
 

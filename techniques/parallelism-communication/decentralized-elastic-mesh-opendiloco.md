@@ -1,6 +1,7 @@
 ---
 id: decentralized-elastic-mesh-opendiloco
 name: "Decentralized Elastic Mesh & Permissionless Heterogeneous Training (OpenDiLoCo / INTELLECT-1 & 2)"
+hardware_backends: [cuda-multi-node]
 category: parallelism-communication
 modalities:
   - modality-agnostic

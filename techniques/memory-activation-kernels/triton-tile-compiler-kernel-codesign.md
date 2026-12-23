@@ -1,6 +1,7 @@
 ---
 id: triton-tile-compiler-kernel-codesign
 name: "Tile-Level Kernel Co-Design Compilers (OpenAI Triton & AWS Trainium NKI)"
+hardware_backends: [cuda-ampere-ada, cuda-hopper-blackwell, tpu, amd-rocm, aws-trainium]
 category: memory-activation-kernels
 modalities:
   - modality-agnostic

@@ -1,6 +1,7 @@
 ---
 id: dropless-moe-megablocks
 name: "Dropless Block-Sparse MoE (MegaBlocks dMoE)"
+hardware_backends: [cuda-ampere-ada, cuda-hopper-blackwell, tpu]
 category: moe-routing
 modalities:
   - text
@@ -32,6 +33,7 @@ symptoms_addressed:
 edges:
   requires: []
   synergizes_with:
+    - fused-distributed-load-balancing-moe-kernel
     - fine-grained-and-shared-experts-moe
     - aux-loss-free-moe-balancing
     - global-batch-moe-load-balancing

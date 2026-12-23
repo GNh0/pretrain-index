@@ -1,6 +1,7 @@
 ---
 id: pipeline-parallelism-1f1b-interleaved
 name: "Classic Pipeline Parallelism (GPipe, 1F1B & Interleaved Virtual Stages)"
+hardware_backends: [cuda-multi-node]
 category: parallelism-communication
 modalities:
   - modality-agnostic

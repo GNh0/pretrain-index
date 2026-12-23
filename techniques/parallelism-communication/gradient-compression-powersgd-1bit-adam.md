@@ -1,6 +1,7 @@
 ---
 id: gradient-compression-powersgd-1bit-adam
 name: "Low-Rank & 1-Bit Gradient All-Reduce Compression (PowerSGD & 1-Bit Adam)"
+hardware_backends: [cuda-ampere-ada]
 category: parallelism-communication
 modalities:
   - modality-agnostic

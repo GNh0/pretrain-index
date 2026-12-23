@@ -1,6 +1,7 @@
 ---
 id: per-layer-embeddings-ple
 name: Per-Layer Embeddings (PLE) with Offloaded Tables
+hardware_backends: [hardware-agnostic, tpu]
 category: memory-and-scaling
 modalities:
   - text

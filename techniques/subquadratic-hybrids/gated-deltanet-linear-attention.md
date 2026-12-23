@@ -1,6 +1,7 @@
 ---
 id: gated-deltanet-linear-attention
 name: Gated DeltaNet (Gated Linear Attention with Delta-Rule State Updates)
+hardware_backends: [hardware-agnostic, cuda-ampere-ada]
 category: subquadratic-hybrids
 modalities:
   - text

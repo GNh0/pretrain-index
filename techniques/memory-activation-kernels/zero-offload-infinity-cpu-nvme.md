@@ -1,6 +1,7 @@
 ---
 id: zero-offload-infinity-cpu-nvme
 name: "Heterogeneous CPU/NVMe Offloading (ZeRO-Offload, ZeRO-Infinity & Double-Buffered Activation Offload)"
+hardware_backends: [cuda-ampere-ada]
 category: memory-activation-kernels
 modalities:
   - modality-agnostic

@@ -1,6 +1,7 @@
 ---
 id: sparse-video-dit-attention-sta-svg-radial
 name: "Hardware-Aware Sparse Video DiT Attention (Sliding Tile / Sparse VideoGen / Radial Attention)"
+hardware_backends: [cuda-ampere-ada]
 category: video-world-models
 modalities:
   - video

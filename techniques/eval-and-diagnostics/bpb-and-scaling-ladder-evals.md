@@ -31,6 +31,8 @@ symptoms_addressed:
 edges:
   requires: []
   synergizes_with:
+    - contamination-filtered-checkpoint-perplexity-eval
+    - autonomous-operator-and-research-agents
     - bpe-and-vocab-scaling
     - chinchilla-isoflop-scaling
     - model-based-quality-filtering
@@ -59,7 +61,23 @@ observations:
     notes: "Filtering out noisy high-variance benchmarks (where seed noise exceeds real method deltas) prevented false positives across hundreds of data ablations."
     source_url: "https://doi.org/10.52202/079017-0455"
     locator: "Section 2.3, Table 1"
+  - source_label: "INTELLECT-5-mini: Automating Pretraining Research"
+    date: "2026-12"
+    scale:
+      params_total: "87B"
+      params_active: "3.6B"
+      tokens: "5.5T"
+      hardware: "1,024 H100s (training)"
+    outcome: neutral
+    metric: "bits_per_byte"
+    delta: "0.5540 overall and 0.3485 on code on the filtered UncheatableEval-2026-10 set."
+    notes: "Final measured loss. The multidimensional ladder varied size and budget, with smaller raw endpoints anchored to this run for compute predictions. No proxy sizes reported."
+    source_url: https://www.primeintellect.ai/blog/pretraining-intellect-5-mini
+    locator: "At the Pareto frontier of pretraining efficiency, opening results and More details on compute multipliers and estimation"
 sources:
+  - title: "INTELLECT-5-mini: Automating Pretraining Research"
+    url: https://www.primeintellect.ai/blog/pretraining-intellect-5-mini
+    kind: blog
   - title: "OLMES: A Standard for Language Model Evaluations"
     url: "https://doi.org/10.18653/v1/2025.findings-naacl.282"
     kind: paper

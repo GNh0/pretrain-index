@@ -1,6 +1,7 @@
 ---
 id: batch-invariant-deterministic-kernels
 name: "Batch-Invariant & Deterministic GPU Kernels (Reproducible Training & Train-Infer Parity)"
+hardware_backends: [cuda-ampere-ada]
 category: fault-tolerance-ops
 modalities:
   - modality-agnostic

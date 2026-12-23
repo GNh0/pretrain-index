@@ -54,7 +54,7 @@
       <text x="30" y="21" fill="#ededec" font-size="13" font-weight="600">pretrainindex.org</text>
 
       <rect x="274" y="0" width="178" height="32" rx="6" fill="#151518" stroke="#27272c" stroke-width="1"/>
-      <text x="363" y="21" text-anchor="middle" fill="#8e8e93" font-size="12.5" font-weight="500">v0.5.1 · CC0-1.0</text>
+      <text x="363" y="21" text-anchor="middle" fill="#8e8e93" font-size="12.5" font-weight="500">v0.6.0 · CC0-1.0</text>
     </g>
   </g>
 
@@ -98,7 +98,7 @@
       <line x1="0" y1="0" x2="572" y2="0" stroke="#232328" stroke-width="1"/>
 
       <g transform="translate(0, 32)">
-        <text x="0" y="0" fill="#ededec" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="28" font-weight="700">354</text>
+        <text x="0" y="0" fill="#ededec" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="28" font-weight="700">357</text>
         <text x="0" y="21" fill="#8e8e93" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" letter-spacing="1">TECHNIQUES</text>
         <!-- Segmented bar -->
         <g transform="translate(0, 30)">
@@ -112,7 +112,7 @@
       </g>
 
       <g transform="translate(116, 32)">
-        <text x="0" y="0" fill="#ededec" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="28" font-weight="700">1,450</text>
+        <text x="0" y="0" fill="#ededec" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="28" font-weight="700">1,470</text>
         <text x="0" y="21" fill="#8e8e93" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" letter-spacing="1">GRAPH EDGES</text>
         <g transform="translate(0, 30)">
           <rect x="0" y="0" width="12" height="5" fill="#5ca8d8"/>
@@ -125,7 +125,7 @@
       </g>
 
       <g transform="translate(248, 32)">
-        <text x="0" y="0" fill="#ededec" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="28" font-weight="700">24</text>
+        <text x="0" y="0" fill="#ededec" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="28" font-weight="700">25</text>
         <text x="0" y="21" fill="#8e8e93" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" letter-spacing="1">FRONTIER LABS</text>
         <g transform="translate(0, 30)">
           <rect x="0" y="0" width="12" height="5" fill="#5ca8d8"/>
@@ -150,7 +150,7 @@
       </g>
 
       <g transform="translate(486, 32)">
-        <text x="0" y="0" fill="#5ca8d8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="28" font-weight="700">1,105</text>
+        <text x="0" y="0" fill="#5ca8d8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="28" font-weight="700">1,119</text>
         <text x="0" y="21" fill="#8e8e93" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" letter-spacing="1">SOURCES</text>
         <g transform="translate(0, 30)">
           <rect x="0" y="0" width="12" height="5" fill="#5ca8d8"/>

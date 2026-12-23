@@ -1,6 +1,7 @@
 ---
 id: full-stack-fp4-lora-svd
 name: "Full-Stack FP4 (LoRA-SVD Projections, NVFP4 AdamW/Root & Mixed Attention)"
+hardware_backends: [cuda-hopper-blackwell]
 category: low-precision-training
 modalities:
   - text

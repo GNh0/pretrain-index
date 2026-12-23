@@ -1,6 +1,7 @@
 ---
 id: batch-skipping-and-checkpoint-rollback
 name: Spike Recovery via Checkpoint Rollback & Deterministic Data-Batch Skipping
+hardware_backends: [cuda-multi-node]
 category: training-stability
 modalities:
   - modality-agnostic

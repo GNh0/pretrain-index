@@ -28,6 +28,7 @@ symptoms_addressed:
 edges:
   requires: []
   synergizes_with:
+    - fused-distributed-load-balancing-moe-kernel
     - fp8-blockwise-training
   conflicts_with:
     - moe-aux-load-balance-loss

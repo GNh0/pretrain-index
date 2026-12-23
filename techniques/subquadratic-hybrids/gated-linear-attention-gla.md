@@ -1,6 +1,7 @@
 ---
 id: gated-linear-attention-gla
 name: "Gated Linear Attention (GLA)"
+hardware_backends: [cuda-ampere-ada]
 category: subquadratic-hybrids
 modalities:
   - text

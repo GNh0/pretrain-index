@@ -1,6 +1,7 @@
 ---
 id: partial-key-offset-1layer-induction
 name: "Partial Key Offset on Stationary Head Dimensions (1-Layer Induction)"
+hardware_backends: [hardware-agnostic, cuda-hopper-blackwell]
 category: attention-mechanisms
 modalities:
   - text

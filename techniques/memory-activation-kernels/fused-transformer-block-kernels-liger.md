@@ -1,6 +1,7 @@
 ---
 id: fused-transformer-block-kernels-liger
 name: "Fused Non-CE Transformer Block Kernels & Fine-Grained FP8 GEMMs (Liger Kernel & DeepGEMM)"
+hardware_backends: [cuda-ampere-ada, cuda-hopper-blackwell]
 category: memory-activation-kernels
 modalities:
   - modality-agnostic

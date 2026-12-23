@@ -1,6 +1,7 @@
 ---
 id: latent-moe-projected-experts
 name: LatentMoE (Projected-Space Expert Routing & Computation)
+hardware_backends: [hardware-agnostic, cuda-multi-node]
 category: moe-routing
 modalities:
   - text

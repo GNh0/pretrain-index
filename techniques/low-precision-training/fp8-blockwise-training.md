@@ -1,6 +1,7 @@
 ---
 id: fp8-blockwise-training
 name: Fine-Grained Blockwise / Tilewise FP8 Pre-training
+hardware_backends: [cuda-hopper-blackwell]
 category: low-precision-training
 modalities:
   - text

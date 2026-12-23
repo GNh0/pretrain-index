@@ -1,6 +1,7 @@
 ---
 id: kimi-delta-attention-kda
 name: "Kimi Linear & Kimi Delta Attention (KDA)"
+hardware_backends: [cuda-ampere-ada]
 category: subquadratic-hybrids
 modalities:
   - text

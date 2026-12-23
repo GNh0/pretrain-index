@@ -1,6 +1,7 @@
 ---
 id: slice-granularity-elastic-training
 name: "Slice-Granularity In-Flight Elastic Training (Pathways / Gemini 2.5)"
+hardware_backends: [cuda-multi-node, tpu]
 category: fault-tolerance-ops
 modalities:
   - modality-agnostic

@@ -1,6 +1,7 @@
 ---
 id: value-residual-learning
 name: Value Residual Learning (ResFormer / Value Embeddings)
+hardware_backends: [hardware-agnostic, apple-mlx]
 category: attention-mechanisms
 modalities:
   - text

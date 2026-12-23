@@ -1,6 +1,7 @@
 ---
 id: moe-fine-grained-comm-overlap-comet
 name: "COMET & MegaScale-MoE: Fine-Grained MoE Comm-Compute Overlap & FP8 Comm Compression"
+hardware_backends: [cuda-hopper-blackwell]
 category: parallelism-communication
 modalities:
   - text

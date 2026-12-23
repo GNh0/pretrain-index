@@ -1,6 +1,7 @@
 ---
 id: expert-parallelism-deepep
 name: Expert Parallelism (EP), Dropless MoE & Low-Latency All-to-All (DeepEP)
+hardware_backends: [cuda-hopper-blackwell, cuda-multi-node]
 category: parallelism-communication
 modalities:
   - text
@@ -12,6 +13,7 @@ optimizes:
   - sample-efficiency
 evidence_tier: T1_replicated_ablation
 aliases:
+  - DeepEP All-to-All
   - Expert Parallelism
   - DeepEP
   - Low-Latency All-to-All EP
@@ -29,6 +31,7 @@ symptoms_addressed:
 edges:
   requires: []
   synergizes_with:
+    - fused-distributed-load-balancing-moe-kernel
     - aux-loss-free-moe-balancing
     - pipeline-parallelism-zero-bubble-dualpipe
     - fp8-blockwise-training

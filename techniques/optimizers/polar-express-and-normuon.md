@@ -1,6 +1,7 @@
 ---
 id: polar-express-and-normuon
 name: Polar Express Orthogonalization & NorMuon Variance Normalization
+hardware_backends: [hardware-agnostic, apple-mlx]
 category: optimizers
 modalities:
   - text

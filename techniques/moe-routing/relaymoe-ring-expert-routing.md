@@ -1,6 +1,7 @@
 ---
 id: relaymoe-ring-expert-routing
 name: "RelayMoE (Ring-Based Memory-Efficient Expert Routing)"
+hardware_backends: [cuda-ampere-ada]
 category: moe-routing
 modalities:
   - text

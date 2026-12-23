@@ -1,6 +1,7 @@
 ---
 id: parallel-track-moe-and-pt-transformers
 name: "Parallel-Track Transformers & PT-MoE"
+hardware_backends: [cuda-ampere-ada, tpu]
 category: parallelism-communication
 modalities:
   - text

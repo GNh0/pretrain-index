@@ -1,6 +1,7 @@
 ---
 id: xielu-trainable-activation
 name: "xIELU (Expanded Integral of ELU) Trainable Activation"
+hardware_backends: [hardware-agnostic, cuda-ampere-ada]
 category: ffn-activations
 modalities:
   - text

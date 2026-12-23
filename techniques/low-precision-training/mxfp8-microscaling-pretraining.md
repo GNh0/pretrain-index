@@ -1,6 +1,7 @@
 ---
 id: mxfp8-microscaling-pretraining
 name: "MXFP8 (OCP Microscaling E4M3 + UE8M0) Pre-training Recipes"
+hardware_backends: [cuda-hopper-blackwell]
 category: low-precision-training
 modalities:
   - text

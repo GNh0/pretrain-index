@@ -1,6 +1,7 @@
 ---
 id: expert-choice-routing
 name: "Expert Choice Routing"
+hardware_backends: [hardware-agnostic, tpu]
 category: moe-routing
 modalities:
   - text

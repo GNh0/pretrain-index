@@ -1,6 +1,7 @@
 ---
 id: ragged-shard-vescale-fsdp
 name: "veScale-FSDP & RaggedShard: Zero-Copy Sharding for Blockwise Quantization & Matrix Optimizers"
+hardware_backends: [cuda-ampere-ada]
 category: parallelism-communication
 modalities:
   - modality-agnostic

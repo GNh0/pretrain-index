@@ -1,6 +1,7 @@
 ---
 id: compressed-activation-checkpointing-actnn
 name: "Quantized & Compressed Activation Checkpointing (ActNN & GACT)"
+hardware_backends: [cuda-ampere-ada]
 category: memory-activation-kernels
 modalities:
   - modality-agnostic

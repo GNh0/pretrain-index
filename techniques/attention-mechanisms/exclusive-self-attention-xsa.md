@@ -1,6 +1,7 @@
 ---
 id: exclusive-self-attention-xsa
 name: "Learnable Gated Exclusive Self-Attention (XSA)"
+hardware_backends: [hardware-agnostic, cuda-hopper-blackwell]
 category: attention-mechanisms
 modalities:
   - text

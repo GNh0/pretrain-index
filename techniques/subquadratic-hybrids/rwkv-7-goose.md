@@ -1,6 +1,7 @@
 ---
 id: rwkv-7-goose
 name: "RWKV-7 \"Goose\" (Generalized Delta Rule RNN)"
+hardware_backends: [cuda-ampere-ada]
 category: subquadratic-hybrids
 modalities:
   - text

@@ -1,6 +1,7 @@
 ---
 id: 5d-parallelism-topology-mapping
 name: "Multi-Dimensional (4D/5D) Parallelism Hardware Topology Mapping"
+hardware_backends: [cuda-multi-node]
 category: parallelism-communication
 modalities:
   - modality-agnostic

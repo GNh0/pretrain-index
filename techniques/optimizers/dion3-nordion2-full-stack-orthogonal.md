@@ -1,6 +1,7 @@
 ---
 id: dion3-nordion2-full-stack-orthogonal
 name: "Dion3 / NorDion2 (Full-Stack Orthogonal Updates & Gram Newton-Schulz)"
+hardware_backends: [cuda-hopper-blackwell]
 category: optimizers
 modalities:
   - modality-agnostic

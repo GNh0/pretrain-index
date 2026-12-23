@@ -32,6 +32,7 @@ edges:
   requires:
     - wsd-schedule
   synergizes_with:
+    - contamination-filtered-checkpoint-perplexity-eval
     - mid-training-annealing-cooldown
     - bpb-and-scaling-ladder-evals
     - domain-stratified-perplexity-paloma

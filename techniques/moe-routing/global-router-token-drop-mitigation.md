@@ -1,6 +1,7 @@
 ---
 id: global-router-token-drop-mitigation
 name: Global Router Token-Drop Mitigation (EP AllGather Capacity Sync)
+hardware_backends: [cuda-ampere-ada]
 category: moe-routing
 modalities:
   - text

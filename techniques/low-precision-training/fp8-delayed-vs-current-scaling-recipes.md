@@ -1,6 +1,7 @@
 ---
 id: fp8-delayed-vs-current-scaling-recipes
 name: "FP8 Delayed Scaling vs. Current Per-Tensor Scaling Recipes"
+hardware_backends: [cuda-hopper-blackwell]
 category: low-precision-training
 modalities:
   - text

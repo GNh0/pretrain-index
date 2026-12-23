@@ -1,6 +1,7 @@
 ---
 id: fused-chunked-cross-entropy
 name: Fused Linear Cross-Entropy & Cut Cross-Entropy (CCE / Liger)
+hardware_backends: [cuda-ampere-ada]
 category: memory-activation-kernels
 modalities:
   - text

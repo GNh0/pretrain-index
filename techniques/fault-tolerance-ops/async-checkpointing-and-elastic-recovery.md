@@ -1,6 +1,7 @@
 ---
 id: async-checkpointing-and-elastic-recovery
 name: Asynchronous Non-Blocking Checkpointing & In-Memory Elastic Recovery
+hardware_backends: [cuda-multi-node]
 category: fault-tolerance-ops
 modalities:
   - modality-agnostic
@@ -27,6 +28,7 @@ symptoms_addressed:
 edges:
   requires: []
   synergizes_with:
+    - autonomous-operator-and-research-agents
     - zero-fsdp-sharding
     - silent-data-corruption-and-straggler-mitigation
   conflicts_with: []

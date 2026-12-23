@@ -1,6 +1,7 @@
 ---
 id: async-tp-gemm-comm-overlap
 name: "Async Tensor Parallelism & Fine-Grained GEMM-Communication Overlap (Flux / Domino / Triton-distributed)"
+hardware_backends: [cuda-ampere-ada, cuda-hopper-blackwell]
 category: parallelism-communication
 modalities:
   - modality-agnostic

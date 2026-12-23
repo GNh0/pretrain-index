@@ -1,6 +1,7 @@
 ---
 id: nvfp4-fp4-pretraining
 name: Native FP4 / NVFP4 Pre-training (2D Block Scaling + RHT + Stochastic Rounding)
+hardware_backends: [cuda-hopper-blackwell, amd-rocm]
 category: low-precision-training
 modalities:
   - text
@@ -12,6 +13,7 @@ optimizes:
   - compute-efficiency
 evidence_tier: T2_single_ablation
 aliases:
+  - NVFP4 / MXFP4 Training
   - NVFP4 Pre-training
   - FP4 Training
   - MXFP4 Training
@@ -106,6 +108,8 @@ sources:
 ---
 
 ## Mechanism
+
+The AMD backend refers to the MI355X MXFP4 experiment below. Native NVFP4 requires Blackwell-class hardware.
 
 FP4 (`E2M1`) has only **16 representable values** (`±{0, 0.5, 1, 1.5, 2, 3, 4, 6}`), so naive FP4 pre-training suffers severe quantization bias, outlier clipping, and forward/backward transpose mismatch. NVIDIA's NVFP4 pre-training recipe solves all four failure modes simultaneously:
 

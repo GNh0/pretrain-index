@@ -1,6 +1,7 @@
 ---
 id: indexcache-cross-layer-sparse-index-reuse
 name: "IndexCache (Cross-Layer Sparse Attention Index Reuse)"
+hardware_backends: [cuda-hopper-blackwell]
 category: attention-mechanisms
 modalities:
   - text

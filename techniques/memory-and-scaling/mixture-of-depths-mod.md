@@ -1,6 +1,7 @@
 ---
 id: mixture-of-depths-mod
 name: "Mixture-of-Depths (MoD) Dynamic Token Skipping"
+hardware_backends: [hardware-agnostic, tpu]
 category: memory-and-scaling
 modalities:
   - text

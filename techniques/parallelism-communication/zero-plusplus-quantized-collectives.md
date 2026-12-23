@@ -1,6 +1,7 @@
 ---
 id: zero-plusplus-quantized-collectives
 name: "DeepSpeed ZeRO++ (qwZ, hpZ, qgZ Quantized Collectives)"
+hardware_backends: [cuda-multi-node]
 category: parallelism-communication
 modalities:
   - modality-agnostic

@@ -1,6 +1,7 @@
 ---
 id: stateful-dataloader-resumption-bugs
 name: "Stateful Dataloader Resumption & Silent DP-Size Permutation Bugs"
+hardware_backends: [hardware-agnostic, cuda-multi-node]
 category: fault-tolerance-ops
 modalities:
   - modality-agnostic

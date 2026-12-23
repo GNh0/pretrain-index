@@ -1,6 +1,7 @@
 ---
 id: checkpointless-elastic-fault-tolerance
 name: "Checkpoint-Less Resilient Training via Redundant Pipelines & Fault-Tolerant Process Groups (Bamboo, Oobleck & TorchFT)"
+hardware_backends: [cuda-multi-node]
 category: fault-tolerance-ops
 modalities:
   - modality-agnostic

@@ -1,6 +1,7 @@
 ---
 id: lars-and-lamb-layerwise-adaptive
 name: "LARS & LAMB (Large-Batch Layerwise Trust-Ratio Optimizers)"
+hardware_backends: [hardware-agnostic, tpu]
 category: optimizers
 modalities:
   - modality-agnostic

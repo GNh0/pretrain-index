@@ -1,6 +1,7 @@
 ---
 id: adafactor-factored-moments
 name: Adafactor (Row/Column Factored Second-Moment Optimizer)
+hardware_backends: [hardware-agnostic, tpu]
 category: optimizers
 modalities:
   - modality-agnostic

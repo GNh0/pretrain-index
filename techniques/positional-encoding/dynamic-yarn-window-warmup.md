@@ -1,6 +1,7 @@
 ---
 id: dynamic-yarn-window-warmup
 name: "Dynamic YaRN Integrated Into Training Window-Size Warmup"
+hardware_backends: [hardware-agnostic, cuda-hopper-blackwell]
 category: positional-encoding
 modalities:
   - text

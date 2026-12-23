@@ -1,6 +1,7 @@
 ---
 id: anvil-twin-rail-optimizer
 name: ANVIL Twin-Rail Orthogonalized Optimizer (Fast + Slow Momentum + Slow-Gated Cautious WD)
+hardware_backends: [hardware-agnostic, cuda-hopper-blackwell]
 category: optimizers
 modalities:
   - text

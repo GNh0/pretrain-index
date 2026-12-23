@@ -1,6 +1,7 @@
 ---
 id: logit-softcapping
 name: Attention & Output Logit Soft-Capping (tanh Bounding)
+hardware_backends: [hardware-agnostic, tpu]
 category: attention-mechanisms
 modalities:
   - text

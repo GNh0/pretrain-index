@@ -1,6 +1,7 @@
 ---
 id: pipeline-parallelism-zero-bubble-dualpipe
 name: Zero-Bubble Pipeline Parallelism & Bidirectional DualPipe / DualPipeV
+hardware_backends: [cuda-multi-node]
 category: parallelism-communication
 modalities:
   - modality-agnostic

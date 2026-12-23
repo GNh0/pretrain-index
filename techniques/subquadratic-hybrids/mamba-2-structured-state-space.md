@@ -1,6 +1,7 @@
 ---
 id: mamba-2-structured-state-space
 name: Mamba-2 (Structured State Space Duality / SSD)
+hardware_backends: [hardware-agnostic, cuda-ampere-ada]
 category: subquadratic-hybrids
 modalities:
   - text

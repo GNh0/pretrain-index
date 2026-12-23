@@ -1,6 +1,7 @@
 ---
 id: native-sparse-attention-nsa
 name: Native Sparse Attention (NSA — Hardware-Aligned Trainable 3-Branch Sparsity)
+hardware_backends: [cuda-ampere-ada]
 category: attention-mechanisms
 modalities:
   - text

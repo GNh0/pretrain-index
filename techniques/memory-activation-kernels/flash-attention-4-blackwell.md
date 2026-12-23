@@ -1,6 +1,7 @@
 ---
 id: flash-attention-4-blackwell
 name: "FlashAttention-4 (Blackwell Async MMA, TMEM & CuTe-DSL Co-Design)"
+hardware_backends: [cuda-hopper-blackwell]
 category: memory-activation-kernels
 modalities:
   - modality-agnostic

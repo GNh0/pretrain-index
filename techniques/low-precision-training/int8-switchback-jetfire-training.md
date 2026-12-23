@@ -1,6 +1,7 @@
 ---
 id: int8-switchback-jetfire-training
 name: "INT8 Linear & Per-Block Quantized Training (SwitchBack & Jetfire)"
+hardware_backends: [cuda-ampere-ada]
 category: low-precision-training
 modalities:
   - text

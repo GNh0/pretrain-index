@@ -48,13 +48,29 @@ observations:
     notes: "Power-function EMA assigns strictly zero weight to random initialization and scales window length proportionally with training progress."
     source_url: "https://arxiv.org/abs/2312.02696"
     locator: "Abstract, Section 4 (Post-Hoc EMA)"
+  - source_label: "INTELLECT-5-mini: Automating Pretraining Research"
+    date: "2026-12"
+    scale:
+      params_total: "87B"
+      params_active: "3.6B"
+      tokens: "3.02T"
+      hardware: "1,024 H100s (training)"
+    outcome: neutral
+    metric: "ema_code_loss_match"
+    delta: "First EMA match to Marin Mochi on filtered code at 2.6% of its estimated compute (38.5× observed multiplier)."
+    notes: "Cross-model comparison. Prime reports EMA only. The averaging profile, post-hoc reconstruction and isolated EMA gain are unknown."
+    source_url: https://www.primeintellect.ai/blog/pretraining-intellect-5-mini
+    locator: "At the Pareto frontier of pretraining efficiency → More details on compute multipliers and estimation, Marin Mochi example and Code chart"
 assumptions:
   relies_on:
     - "Periodic raw/EMA weight snapshots can be stored to disk/CPU without exhausting storage budget."
     - "A single training run saves at least 2 complementary base EMA profiles (e.g., short + medium `std_rel`) densely enough along the trajectory."
   why_it_stalled: "Standard in diffusion/flow-matching pretraining (`edm-and-edm2-preconditioning-power-ema`), whereas autoregressive LLM runs typically prefer `checkpoint-averaging-wsm` (SWA/WSM) or final cooldown decay-to-zero over maintaining two extra live EMA model copies in HBM."
 sources:
-  - title: "Analyzing and Improving the Training Dynamics of Diffusion Models (EDM2)"
+  - title: "INTELLECT-5-mini: Automating Pretraining Research"
+    url: https://www.primeintellect.ai/blog/pretraining-intellect-5-mini
+    kind: blog
+  - title: "Analyzing and Improving the Training Dynamics of Diffusion Models"
     url: "https://arxiv.org/abs/2312.02696"
     kind: paper
 ---

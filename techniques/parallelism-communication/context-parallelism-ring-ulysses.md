@@ -1,6 +1,7 @@
 ---
 id: context-parallelism-ring-ulysses
 name: Context Parallelism (Ring Attention & DeepSpeed Ulysses)
+hardware_backends: [cuda-ampere-ada]
 category: parallelism-communication
 modalities:
   - text

@@ -1,6 +1,7 @@
 ---
 id: rdma-congestion-control-rail-fabrics
 name: "AI Fabric Congestion Control & Dual-Plane Rail-Optimized Networks (RoCEv2 ECN/PFC, Adaptive Routing & Alibaba HPN)"
+hardware_backends: [cuda-multi-node]
 category: fault-tolerance-ops
 modalities:
   - modality-agnostic

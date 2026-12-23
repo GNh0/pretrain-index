@@ -1,6 +1,7 @@
 ---
 id: lightning-attention-linear
 name: "Lightning Attention (IO-Aware Linear Attention at Frontier Scale)"
+hardware_backends: [cuda-ampere-ada]
 category: subquadratic-hybrids
 modalities:
   - text

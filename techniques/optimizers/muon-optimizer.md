@@ -1,6 +1,7 @@
 ---
 id: muon-optimizer
 name: Muon (MomentUm Orthogonalized by Newton-Schulz)
+hardware_backends: [hardware-agnostic, apple-mlx]
 category: optimizers
 modalities:
   - text

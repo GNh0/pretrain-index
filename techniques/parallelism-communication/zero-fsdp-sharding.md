@@ -1,6 +1,7 @@
 ---
 id: zero-fsdp-sharding
 name: ZeRO (Stages 1-3) & FSDP / FSDP2 Parameter Sharding
+hardware_backends: [cuda-ampere-ada]
 category: parallelism-communication
 modalities:
   - modality-agnostic

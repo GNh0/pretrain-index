@@ -1,6 +1,7 @@
 ---
 id: 3d-full-attention-and-mrope-video
 name: 3D Full Spatiotemporal Attention & Factorized 3D RoPE for Video DiTs
+hardware_backends: [cuda-ampere-ada, cuda-hopper-blackwell]
 category: video-world-models
 modalities:
   - video

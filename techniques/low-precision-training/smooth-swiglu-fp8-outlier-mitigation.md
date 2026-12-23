@@ -1,6 +1,7 @@
 ---
 id: smooth-swiglu-fp8-outlier-mitigation
 name: "Smooth-SwiGLU & Trillion-Token FP8 Outlier Mitigation"
+hardware_backends: [cuda-hopper-blackwell]
 category: low-precision-training
 modalities:
   - text

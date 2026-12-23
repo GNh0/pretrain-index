@@ -1,6 +1,7 @@
 ---
 id: tensor-sequence-parallelism
 name: Tensor Parallelism (TP) & Sequence Parallelism (SP)
+hardware_backends: [cuda-ampere-ada]
 category: parallelism-communication
 modalities:
   - modality-agnostic

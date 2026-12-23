@@ -29,6 +29,7 @@ symptoms_addressed:
 edges:
   requires: []
   synergizes_with:
+    - contamination-filtered-checkpoint-perplexity-eval
     - bpb-and-scaling-ladder-evals
     - midrun-branching-annealing-ab-eval
     - automated-domain-mixing-doremi-regmix

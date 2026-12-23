@@ -1,6 +1,7 @@
 ---
 id: compressed-hybrid-attention-csa-hca
 name: Compressed & Heavily Compressed Hybrid Attention (CSA / HCA / CSA2)
+hardware_backends: [cuda-hopper-blackwell]
 category: attention-mechanisms
 modalities:
   - text

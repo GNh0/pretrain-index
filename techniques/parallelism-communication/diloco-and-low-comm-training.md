@@ -1,6 +1,7 @@
 ---
 id: diloco-and-low-comm-training
 name: DiLoCo, Streaming DiLoCo & DeMo (Low-Communication Decentralized Pre-training)
+hardware_backends: [cuda-multi-node]
 category: parallelism-communication
 modalities:
   - text

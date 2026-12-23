@@ -1,6 +1,7 @@
 ---
 id: coat-fp8-optimizer-activation-compression
 name: "COAT: FP8 Optimizer States & Mixed-Granularity Activation Compression"
+hardware_backends: [cuda-hopper-blackwell]
 category: low-precision-training
 modalities:
   - text

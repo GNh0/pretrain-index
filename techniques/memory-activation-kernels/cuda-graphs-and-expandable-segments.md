@@ -1,6 +1,7 @@
 ---
 id: cuda-graphs-and-expandable-segments
 name: "CUDA Graphs in Training Loops & Virtual-Memory Allocator Defragmentation (expandable_segments)"
+hardware_backends: [cuda-ampere-ada]
 category: memory-activation-kernels
 modalities:
   - modality-agnostic

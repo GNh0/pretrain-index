@@ -1,6 +1,7 @@
 ---
 id: striped-attention-loongtrain-2d-cp
 name: "Striped Attention & 2D Head-Context Parallelism (LoongTrain)"
+hardware_backends: [cuda-multi-node]
 category: parallelism-communication
 modalities:
   - text

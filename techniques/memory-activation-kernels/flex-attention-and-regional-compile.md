@@ -1,6 +1,7 @@
 ---
 id: flex-attention-and-regional-compile
 name: "FlexAttention & torch.compile Regional Block Compilation"
+hardware_backends: [cuda-ampere-ada, cuda-hopper-blackwell]
 category: memory-activation-kernels
 modalities:
   - modality-agnostic

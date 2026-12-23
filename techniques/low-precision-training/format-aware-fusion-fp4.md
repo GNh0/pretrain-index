@@ -1,6 +1,7 @@
 ---
 id: format-aware-fusion-fp4
 name: "Format-Aware Fusion for Fast FP4 Pretraining"
+hardware_backends: [cuda-hopper-blackwell]
 category: low-precision-training
 modalities:
   - text

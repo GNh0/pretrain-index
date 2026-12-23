@@ -1,6 +1,7 @@
 ---
 id: path-attention-householder-pe
 name: "PaTH Attention (Data-Dependent Householder Position Encoding)"
+hardware_backends: [cuda-ampere-ada]
 category: positional-encoding
 modalities:
   - text

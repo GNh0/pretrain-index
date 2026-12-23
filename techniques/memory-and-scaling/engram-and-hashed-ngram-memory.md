@@ -1,6 +1,7 @@
 ---
 id: engram-and-hashed-ngram-memory
 name: Engram Conditional Memory & Hashed N-Gram Lookup Tables
+hardware_backends: [hardware-agnostic, cuda-hopper-blackwell]
 category: memory-and-scaling
 modalities:
   - text

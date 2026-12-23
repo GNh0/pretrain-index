@@ -1,6 +1,7 @@
 ---
 id: in-memory-p2p-and-unified-checkpointing
 name: "In-Memory Peer-to-Peer Checkpointing & Parallelism-Agnostic Resharding (Gemini & ByteCheckpoint)"
+hardware_backends: [cuda-multi-node]
 category: fault-tolerance-ops
 modalities:
   - modality-agnostic

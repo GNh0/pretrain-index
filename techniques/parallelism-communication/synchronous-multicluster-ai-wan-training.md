@@ -1,6 +1,7 @@
 ---
 id: synchronous-multicluster-ai-wan-training
 name: "Synchronous Multi-Cluster & Non-InfiniBand Frontier Fabric Scaling (AI WAN, Pathways, Vela, Trn2)"
+hardware_backends: [cuda-multi-node, tpu, aws-trainium]
 category: parallelism-communication
 modalities:
   - modality-agnostic

@@ -1,6 +1,7 @@
 ---
 id: silent-data-corruption-and-straggler-mitigation
 name: Silent Data Corruption (SDC) Detection & Straggler Quarantine
+hardware_backends: [cuda-multi-node]
 category: fault-tolerance-ops
 modalities:
   - modality-agnostic
@@ -27,6 +28,7 @@ symptoms_addressed:
 edges:
   requires: []
   synergizes_with:
+    - autonomous-operator-and-research-agents
     - async-checkpointing-and-elastic-recovery
     - batch-skipping-and-checkpoint-rollback
   conflicts_with: []

@@ -1,6 +1,7 @@
 ---
 id: smear-gate-embedding-mixing
 name: "SmearGate (Learned 1-Token Forward Embedding Mixing)"
+hardware_backends: [hardware-agnostic, cuda-hopper-blackwell]
 category: tokenization
 modalities:
   - text

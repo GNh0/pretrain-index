@@ -1,6 +1,7 @@
 ---
 id: hyper-connections-mhc
 name: Manifold-Constrained Hyper-Connections (mHC)
+hardware_backends: [hardware-agnostic, cuda-ampere-ada]
 category: residual-normalization
 modalities:
   - text

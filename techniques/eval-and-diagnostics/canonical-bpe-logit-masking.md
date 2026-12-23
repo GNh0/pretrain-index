@@ -1,6 +1,7 @@
 ---
 id: canonical-bpe-logit-masking
 name: "Canonical BPE Continuation Masking (Non-Canonical Probability Leakage)"
+hardware_backends: [hardware-agnostic, cuda-hopper-blackwell]
 category: eval-and-diagnostics
 modalities:
   - text

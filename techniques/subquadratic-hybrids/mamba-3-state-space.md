@@ -1,6 +1,7 @@
 ---
 id: mamba-3-state-space
 name: "Mamba-3 (Trapezoidal Discretization, Complex States & MIMO SSM)"
+hardware_backends: [cuda-ampere-ada]
 category: subquadratic-hybrids
 modalities:
   - text

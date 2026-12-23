@@ -1,6 +1,7 @@
 ---
 id: preflight-burn-in-and-automated-remediation
 name: "Cluster Commissioning Burn-In, Pre-Flight DCGM/NCCL Gates & Automated Node Quarantine (NVSentinel)"
+hardware_backends: [cuda-multi-node]
 category: fault-tolerance-ops
 modalities:
   - modality-agnostic
@@ -28,6 +29,7 @@ symptoms_addressed:
 edges:
   requires: []
   synergizes_with:
+    - autonomous-operator-and-research-agents
     - silent-data-corruption-and-straggler-mitigation
     - rdma-congestion-control-rail-fabrics
     - async-checkpointing-and-elastic-recovery

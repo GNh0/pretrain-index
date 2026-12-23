@@ -1,6 +1,7 @@
 ---
 id: lasp-linear-attention-sequence-parallelism
 name: "LASP / LASP+ / LASP-2: Linear Attention Sequence Parallelism"
+hardware_backends: [cuda-ampere-ada]
 category: parallelism-communication
 modalities:
   - text
