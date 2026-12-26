@@ -608,6 +608,15 @@ describe("pretrain-index corpus & engine", () => {
     }
   });
 
+  it("checks each recipe stack at its declared scale in both stores", () => {
+    for (const store of [db, memStore]) {
+      for (const { id, techniques, scale_regime } of store.listRecipes()) {
+        const expected = store.checkStack(techniques, undefined, scale_regime);
+        assert.deepEqual(store.getRecipe(id)?.stack_check, expected, id);
+      }
+    }
+  });
+
   it("validates setup scope, stack aliases and hardware resolution on both transports", async () => {
     const scope = {
       blast_radius: ["config-only", "local-module", "optimizer-loop"],

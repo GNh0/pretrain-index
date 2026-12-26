@@ -199,7 +199,7 @@ export class CatalogDB implements CatalogStore {
       .get(id) as { metadata: string; body: string } | undefined;
     if (!row) return null;
     const meta = JSON.parse(row.metadata) as RecipeFrontmatter;
-    const stackCheck = this.checkStack(meta.techniques);
+    const stackCheck = this.checkStack(meta.techniques, undefined, meta.scale_regime);
     return { ...meta, body: row.body, stack_check: stackCheck };
   }
 

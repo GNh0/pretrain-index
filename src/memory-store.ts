@@ -258,7 +258,7 @@ export class MemoryCatalogStore implements CatalogStore {
     return {
       ...r.meta,
       body: r.body,
-      stack_check: this.checkStack(r.meta.techniques),
+      stack_check: this.checkStack(r.meta.techniques, undefined, r.meta.scale_regime),
     };
   }
 
