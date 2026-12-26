@@ -445,7 +445,7 @@ export function buildCatalog(rootDir: string = ROOT_DIR) {
     const catCounts = Object.fromEntries(
       taxonomy.categories.map((c) => [
         c.id,
-        corpus.techniques.filter((t) => t.meta.category === c.id).length,
+        corpus.techniques.filter(({ meta }) => meta.category === c.id || meta.secondary_categories.includes(c.id)).length,
       ]),
     );
     const sourceCountRow = db.prepare("SELECT COUNT(*) as n FROM sources").get() as { n: number };

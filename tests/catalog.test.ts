@@ -140,6 +140,13 @@ describe("pretrain-index corpus & engine", () => {
     assert.equal(memSources.length, dbSources.length, "SQLite and MemoryCatalogStore source counts must match");
   });
 
+  it("matches manifest category counts to search totals including secondary categories", () => {
+    const { category_counts } = JSON.parse(bundle.staticAssets.manifestJson);
+    for (const { id } of db.taxonomy.categories) {
+      assert.equal(category_counts[id], db.searchTechniques({ category: id }).total, id);
+    }
+  });
+
   it("validates backend IDs, defaults portable entries and exports tags consistently", () => {
     const { TechniqueFrontmatterSchema: schema } = createSchemas();
     const meta = bundle.techniques[0].meta;
