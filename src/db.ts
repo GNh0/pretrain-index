@@ -11,7 +11,16 @@ import type {
   RecipeFrontmatter,
   TechniqueFrontmatter,
 } from "./schema.ts";
-import type { CatalogStore, Collection, SetupParams, SearchParams } from "./store.ts";
+import {
+  compareByName,
+  compareLabDocs,
+  compareRecipes,
+  compareText,
+  type CatalogStore,
+  type Collection,
+  type SearchParams,
+  type SetupParams,
+} from "./store.ts";
 
 export type { SearchParams, TechniqueCard } from "./store.ts";
 
@@ -96,12 +105,15 @@ export class CatalogDB implements CatalogStore {
       )
       .all(id) as Array<{ id: string; name: string; year: number; scale_regime: string }>;
 
+    const sortEdges = (list: typeof outgoing) =>
+      list.map((r) => ({ ...r })).sort((a, b) => compareText(a.rel, b.rel) || compareText(a.id, b.id));
+
     return {
       ...meta,
       rel_path: row.rel_path,
       body: row.body,
-      neighborhood: { outgoing, incoming },
-      used_in_recipes: recipes,
+      neighborhood: { outgoing: sortEdges(outgoing), incoming: sortEdges(incoming) },
+      used_in_recipes: recipes.map((r) => ({ ...r })).sort(compareRecipes),
     };
   }
 
@@ -141,6 +153,7 @@ export class CatalogDB implements CatalogStore {
                 )
                 .all(cur) as Array<{ next_id: string; name: string; category: string; era: number }>);
 
+        rows.sort((a, b) => compareText(a.next_id, b.next_id));
         for (const r of rows) {
           links.push(
             direction === "upstream"
@@ -161,28 +174,33 @@ export class CatalogDB implements CatalogStore {
     const downstream = walk("downstream");
 
     return {
-      root,
-      ancestors: upstream.nodes.sort((a, b) => a.era - b.era),
-      descendants: downstream.nodes.sort((a, b) => a.era - b.era),
+      root: { ...root },
+      ancestors: upstream.nodes.sort((a, b) => a.era - b.era || compareText(a.id, b.id)),
+      descendants: downstream.nodes.sort((a, b) => a.era - b.era || compareText(a.id, b.id)),
       links: [...upstream.links, ...downstream.links],
     };
   }
 
   diagnoseSymptom(symptom: string, scale?: string) {
-    const interventions = this.searchTechniques({ symptom, scale, sort: "tier", limit: 50 }).items;
+    const normalizedSymptom = symptom.trim().toLowerCase();
+    const normalizedScale = scale?.trim().toLowerCase() || undefined;
+    if (!normalizedSymptom) {
+      return { symptom: "", scale: normalizedScale ?? "all", interventions: [], playbooks: [] };
+    }
+    const interventions = this.searchTechniques({ symptom: normalizedSymptom, scale: normalizedScale, sort: "tier", limit: 50 }).items;
     const playbooks = this.db
       .prepare(
         `SELECT p.id, p.name, p.summary, p.metadata
          FROM playbooks p JOIN playbook_symptoms ps ON ps.playbook_id = p.id
-         WHERE ps.symptom = ?`,
+         WHERE lower(ps.symptom) = ?`,
       )
-      .all(symptom) as Array<{ id: string; name: string; summary: string; metadata: string }>;
+      .all(normalizedSymptom) as Array<{ id: string; name: string; summary: string; metadata: string }>;
 
     return {
-      symptom,
-      scale: scale ?? "all",
+      symptom: normalizedSymptom,
+      scale: normalizedScale ?? "all",
       interventions,
-      playbooks: playbooks.map((p) => JSON.parse(p.metadata) as PlaybookFrontmatter),
+      playbooks: playbooks.map((p) => JSON.parse(p.metadata) as PlaybookFrontmatter).sort(compareByName),
     };
   }
 
@@ -190,7 +208,7 @@ export class CatalogDB implements CatalogStore {
     const rows = this.db
       .prepare(`SELECT metadata FROM recipes ORDER BY year DESC, name ASC`)
       .all() as Array<{ metadata: string }>;
-    return rows.map((r) => JSON.parse(r.metadata) as RecipeFrontmatter);
+    return rows.map((r) => JSON.parse(r.metadata) as RecipeFrontmatter).sort(compareRecipes);
   }
 
   getRecipe(id: string) {
@@ -220,6 +238,7 @@ export class CatalogDB implements CatalogStore {
       const rows = this.db
         .prepare(`SELECT dst_id FROM edges WHERE src_id = ? AND rel = 'evolved_from'`)
         .all(tb) as Array<{ dst_id: string }>;
+      rows.sort((x, y) => compareText(x.dst_id, y.dst_id));
       for (const r of rows) {
         if (onlyInA.includes(r.dst_id)) {
           evolutions.push({ from: r.dst_id, to: tb });
@@ -241,7 +260,7 @@ export class CatalogDB implements CatalogStore {
     const rows = this.db
       .prepare(`SELECT metadata, body FROM playbooks ORDER BY name ASC`)
       .all() as Array<{ metadata: string; body: string }>;
-    return rows.map((r) => ({ ...(JSON.parse(r.metadata) as PlaybookFrontmatter), body: r.body }));
+    return rows.map((r) => ({ ...(JSON.parse(r.metadata) as PlaybookFrontmatter), body: r.body })).sort(compareByName);
   }
 
   getPlaybook(id: string) {
@@ -256,7 +275,7 @@ export class CatalogDB implements CatalogStore {
     const rows = this.db
       .prepare(`SELECT metadata, body FROM open_problems ORDER BY name ASC`)
       .all() as Array<{ metadata: string; body: string }>;
-    return rows.map((r) => ({ ...(JSON.parse(r.metadata) as OpenProblemFrontmatter), body: r.body }));
+    return rows.map((r) => ({ ...(JSON.parse(r.metadata) as OpenProblemFrontmatter), body: r.body })).sort(compareByName);
   }
 
   listLabs(params?: { q?: string; accelerator?: string; openness?: string }) {
@@ -311,7 +330,8 @@ export class CatalogDB implements CatalogStore {
         }
         return true;
       })
-      .map(({ _body: _, ...rest }) => rest);
+      .map(({ _body: _, ...rest }) => rest)
+      .sort(compareByName);
   }
 
   getLab(id: string) {
@@ -326,7 +346,7 @@ export class CatalogDB implements CatalogStore {
       ...(JSON.parse(row.metadata) as LabFrontmatter),
       rel_path: row.rel_path,
       body: row.body,
-      documents: docs.map((d) => ({ ...(JSON.parse(d.metadata) as LabDocFrontmatter), rel_path: d.rel_path, body: d.body })),
+      documents: docs.map((d) => ({ ...(JSON.parse(d.metadata) as LabDocFrontmatter), rel_path: d.rel_path, body: d.body })).sort(compareLabDocs),
     };
   }
 

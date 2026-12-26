@@ -1070,4 +1070,85 @@ describe("pretrain-index corpus & engine", () => {
       assert.ok(diag.interventions.some((t) => t.id === "qk-norm"));
     }
   });
+
+  it("normalizes diagnoseSymptom inputs and guards blank symptoms across stores, HTTP, and MCP", async () => {
+    const canonical = db.diagnoseSymptom("loss-spike");
+    const canonicalLarge = db.diagnoseSymptom("loss-spike", "large");
+    assert.ok(canonical.interventions.length > 0);
+    assert.ok(canonical.playbooks.length > 0);
+    assert.ok(canonicalLarge.interventions.length > 0);
+
+    for (const store of [db, memStore]) {
+      assert.deepEqual(store.diagnoseSymptom("LOSS-SPIKE"), canonical);
+      assert.deepEqual(store.diagnoseSymptom("  Loss-Spike  "), canonical);
+      assert.deepEqual(store.diagnoseSymptom("loss-spike", ""), canonical);
+      assert.deepEqual(store.diagnoseSymptom("loss-spike", "   "), canonical);
+      assert.deepEqual(store.diagnoseSymptom("  Loss-Spike  ", "  LARGE  "), canonicalLarge);
+
+      for (const blank of ["", "   "]) {
+        assert.deepEqual(store.diagnoseSymptom(blank), {
+          symptom: "",
+          scale: "all",
+          interventions: [],
+          playbooks: [],
+        });
+        assert.deepEqual(store.diagnoseSymptom(blank, " LARGE "), {
+          symptom: "",
+          scale: "large",
+          interventions: [],
+          playbooks: [],
+        });
+      }
+    }
+
+    const apps = [createApp(db, createNodeAssetProvider()), createApp(memStore, createBundleAssetProvider(bundle))];
+    for (const app of apps) {
+      const httpRes = await app.request("/api/v1/diagnose/LOSS-SPIKE?scale=LARGE");
+      assert.equal(httpRes.status, 200);
+      assert.deepEqual(await httpRes.json(), canonicalLarge);
+
+      const mcpRes = await app.request("/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "diagnose_symptom", arguments: { symptom: "LOSS-SPIKE", scale: "LARGE" } },
+        }),
+      });
+      assert.equal(mcpRes.status, 200);
+      const mcpJson = (await mcpRes.json()) as { result: { content: Array<{ text: string }> } };
+      assert.deepEqual(JSON.parse(mcpJson.result.content[0].text), canonicalLarge);
+    }
+  });
+
+  it("maintains exact ordering and detail parity between SQLite and MemoryCatalogStore across the corpus", () => {
+    assert.deepEqual(memStore.listLabs(), db.listLabs());
+    assert.deepEqual(memStore.listRecipes(), db.listRecipes());
+    assert.deepEqual(memStore.listPlaybooks(), db.listPlaybooks());
+    assert.deepEqual(memStore.listOpenProblems(), db.listOpenProblems());
+
+    const symptoms = [...new Set(bundle.playbooks.flatMap((p) => p.meta.symptoms))];
+    for (const symptom of symptoms) {
+      assert.deepEqual(memStore.diagnoseSymptom(symptom), db.diagnoseSymptom(symptom), `diagnoseSymptom parity for ${symptom}`);
+    }
+
+    for (const t of bundle.techniques) {
+      assert.deepEqual(memStore.getTechnique(t.meta.id), db.getTechnique(t.meta.id), `getTechnique parity for ${t.meta.id}`);
+      assert.deepEqual(memStore.traceLineage(t.meta.id), db.traceLineage(t.meta.id), `traceLineage parity for ${t.meta.id}`);
+    }
+
+    for (const l of bundle.labs) {
+      assert.deepEqual(memStore.getLab(l.meta.id), db.getLab(l.meta.id), `getLab parity for ${l.meta.id}`);
+    }
+
+    for (const [a, b] of [
+      ["deepseek-v4-stack", "nemotron-3-stack"],
+      ["glm-4-5-stack", "nemotron-3-stack"],
+      ["glm-5-stack", "nemotron-3-stack"],
+    ] as const) {
+      assert.deepEqual(memStore.diffRecipes(a, b), db.diffRecipes(a, b), `diffRecipes parity for ${a} -> ${b}`);
+    }
+  });
 });

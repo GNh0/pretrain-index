@@ -8,7 +8,17 @@ import type {
   Taxonomy,
   TechniqueFrontmatter,
 } from "./schema.ts";
-import type { CatalogStore, Collection, SetupParams, SearchParams, StaticAssetProvider } from "./store.ts";
+import {
+  compareByName,
+  compareLabDocs,
+  compareRecipes,
+  compareText,
+  type CatalogStore,
+  type Collection,
+  type SearchParams,
+  type SetupParams,
+  type StaticAssetProvider,
+} from "./store.ts";
 
 export interface WorkerBundle {
   techniques: Array<{
@@ -79,7 +89,7 @@ export class MemoryCatalogStore implements CatalogStore {
       this.edgesByDst.set(e.dst, dList);
     }
 
-    this.recipes = [...bundle.recipes].sort((a, b) => b.meta.year - a.meta.year || a.meta.name.localeCompare(b.meta.name));
+    this.recipes = [...bundle.recipes].sort((a, b) => compareRecipes(a.meta, b.meta));
     this.recipeMap = new Map(this.recipes.map((r) => [r.meta.id, r]));
     this.recipesByTech = new Map();
     for (const r of this.recipes) {
@@ -95,10 +105,10 @@ export class MemoryCatalogStore implements CatalogStore {
       }
     }
 
-    this.playbooks = [...bundle.playbooks].sort((a, b) => a.meta.name.localeCompare(b.meta.name));
+    this.playbooks = [...bundle.playbooks].sort((a, b) => compareByName(a.meta, b.meta));
     this.playbookMap = new Map(this.playbooks.map((p) => [p.meta.id, p]));
-    this.openProblems = [...bundle.openProblems].sort((a, b) => a.meta.name.localeCompare(b.meta.name));
-    this.labs = [...(bundle.labs ?? [])].sort((a, b) => a.meta.name.localeCompare(b.meta.name));
+    this.openProblems = [...bundle.openProblems].sort((a, b) => compareByName(a.meta, b.meta));
+    this.labs = [...(bundle.labs ?? [])].sort((a, b) => compareByName(a.meta, b.meta));
     this.labMap = new Map(this.labs.map((l) => [l.meta.id, l]));
     this.labDocsByLab = new Map();
     for (const d of bundle.labDocs ?? []) {
@@ -107,12 +117,7 @@ export class MemoryCatalogStore implements CatalogStore {
       this.labDocsByLab.set(d.meta.lab, list);
     }
     for (const list of this.labDocsByLab.values()) {
-      list.sort(
-        (a, b) =>
-          a.meta.kind.localeCompare(b.meta.kind) ||
-          (b.meta.year ?? 0) - (a.meta.year ?? 0) ||
-          a.meta.title.localeCompare(b.meta.title),
-      );
+      list.sort((a, b) => compareLabDocs(a.meta, b.meta));
     }
     this.sources = bundle.sources;
   }
@@ -147,7 +152,8 @@ export class MemoryCatalogStore implements CatalogStore {
           evidence_tier: dst.meta.evidence_tier,
         };
       })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+      .sort((a, b) => compareText(a.rel, b.rel) || compareText(a.id, b.id));
 
     const incoming = (this.edgesByDst.get(id) ?? [])
       .map((e) => {
@@ -162,7 +168,8 @@ export class MemoryCatalogStore implements CatalogStore {
           evidence_tier: src.meta.evidence_tier,
         };
       })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+      .sort((a, b) => compareText(a.rel, b.rel) || compareText(a.id, b.id));
 
     return {
       ...t.meta,
@@ -191,10 +198,11 @@ export class MemoryCatalogStore implements CatalogStore {
         const { cur, depth } = queue.shift()!;
         if (depth >= 8) continue;
 
-        const nextIds =
+        const nextIds = (
           direction === "upstream"
             ? (this.edgesBySrc.get(cur) ?? []).filter((e) => e.rel === "evolved_from").map((e) => e.dst)
-            : (this.edgesByDst.get(cur) ?? []).filter((e) => e.rel === "evolved_from").map((e) => e.src);
+            : (this.edgesByDst.get(cur) ?? []).filter((e) => e.rel === "evolved_from").map((e) => e.src)
+        ).sort(compareText);
 
         for (const nextId of nextIds) {
           const next = this.techMap.get(nextId);
@@ -231,21 +239,21 @@ export class MemoryCatalogStore implements CatalogStore {
         era: rootItem.meta.era,
         evidence_tier: rootItem.meta.evidence_tier,
       },
-      ancestors: upstream.nodes.sort((a, b) => a.era - b.era),
-      descendants: downstream.nodes.sort((a, b) => a.era - b.era),
+      ancestors: upstream.nodes.sort((a, b) => a.era - b.era || compareText(a.id, b.id)),
+      descendants: downstream.nodes.sort((a, b) => a.era - b.era || compareText(a.id, b.id)),
       links: [...upstream.links, ...downstream.links],
     };
   }
 
   diagnoseSymptom(symptom: string, scale?: string) {
-    const interventions = this.searchTechniques({ symptom, scale, sort: "tier", limit: 50 }).items;
-    const playbooks = this.playbooks.filter((p) => p.meta.symptoms.includes(symptom)).map((p) => p.meta);
-    return {
-      symptom,
-      scale: scale ?? "all",
-      interventions,
-      playbooks,
-    };
+    const normalizedSymptom = symptom.trim().toLowerCase();
+    const normalizedScale = scale?.trim().toLowerCase() || undefined;
+    if (!normalizedSymptom) {
+      return { symptom: "", scale: normalizedScale ?? "all", interventions: [], playbooks: [] };
+    }
+    const interventions = this.searchTechniques({ symptom: normalizedSymptom, scale: normalizedScale, sort: "tier", limit: 50 }).items;
+    const playbooks = this.playbooks.filter((p) => p.meta.symptoms.some((s) => s.toLowerCase() === normalizedSymptom)).map((p) => p.meta);
+    return { symptom: normalizedSymptom, scale: normalizedScale ?? "all", interventions, playbooks };
   }
 
   listRecipes(): RecipeFrontmatter[] {
@@ -275,10 +283,12 @@ export class MemoryCatalogStore implements CatalogStore {
 
     const evolutions: Array<{ from: string; to: string }> = [];
     for (const tb of onlyInB) {
-      for (const e of this.edgesBySrc.get(tb) ?? []) {
-        if (e.rel === "evolved_from" && onlyInA.includes(e.dst)) {
-          evolutions.push({ from: e.dst, to: tb });
-        }
+      const parents = (this.edgesBySrc.get(tb) ?? [])
+        .filter((e) => e.rel === "evolved_from" && onlyInA.includes(e.dst))
+        .map((e) => e.dst)
+        .sort(compareText);
+      for (const from of parents) {
+        evolutions.push({ from, to: tb });
       }
     }
 

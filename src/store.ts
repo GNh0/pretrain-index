@@ -120,3 +120,13 @@ export interface StaticAssetProvider {
   getGraphJson(): string | null;
   getWebAsset(filename: string): { content: string | Uint8Array; contentType: string } | null;
 }
+
+export const compareText = (a: string, b: string) => a.localeCompare(b, "en");
+export const compareByName = (a: { name: string; id: string }, b: { name: string; id: string }) =>
+  compareText(a.name, b.name) || compareText(a.id, b.id);
+export const compareRecipes = (a: { year: number; name: string; id: string }, b: { year: number; name: string; id: string }) =>
+  b.year - a.year || compareByName(a, b);
+export const compareLabDocs = (
+  a: { kind: string; year?: number; title: string; id: string },
+  b: { kind: string; year?: number; title: string; id: string },
+) => compareText(a.kind, b.kind) || (b.year ?? 0) - (a.year ?? 0) || compareText(a.title, b.title) || compareText(a.id, b.id);
