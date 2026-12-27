@@ -34,14 +34,21 @@ test("catalog commands run from a clean checkout with spaces in its path", async
     assert.equal(bundle.techniques.length, manifest.counts.techniques);
   });
 
+  run("src/generate-sources.ts");
+  const sources = readFileSync(join(cwd, "SOURCES.md"), "utf8");
   await t.test("generate:sources writes repository-relative Markdown links", () => {
-    run("src/generate-sources.ts");
-    const sources = readFileSync(join(cwd, "SOURCES.md"), "utf8");
     const links = [...sources.matchAll(/\]\(((?:techniques|recipes|labs)[/\\][^)]+)\)/g)];
     assert.ok(links.length > 0);
     for (const [, path] of links) {
       assert.doesNotMatch(path, /\\/);
       assert.ok(statSync(join(cwd, path)).isFile());
     }
+  });
+
+  await t.test("generate:sources prefers a declared title over a longer observation label", () => {
+    const row = sources.split("\n").find(line => line.includes("](https://arxiv.org/abs/2407.21783)"));
+    assert.ok(row);
+    assert.ok(row.startsWith("| [The Llama 3 Herd of Models]("), row.split(" | ")[0]);
+    assert.ok(row.includes("benchmark-decontamination-and-canary-probes"));
   });
 });
