@@ -1042,7 +1042,6 @@ describe("pretrain-index corpus & engine", () => {
       "/api/v1/labs?accelerator=TPU",
       "/api/v1/labs/deepseek",
       "/api/v1/sources?q=arxiv",
-      "/mcp",
     ];
 
     for (const { label, app } of apps) {
@@ -1067,6 +1066,46 @@ describe("pretrain-index corpus & engine", () => {
       // 404 check
       const notFound = await app.request("/api/v1/techniques/does-not-exist-xyz");
       assert.equal(notFound.status, 404, `${label} expected 404 for unknown technique`);
+
+      // Stateless Streamable HTTP /mcp method semantics:
+      // - GET with Accept: text/event-stream (or non-HTML clients) must return 405 + Allow: POST, OPTIONS
+      //   so MCP client SDKs stop polling GET /mcp instead of looping.
+      for (const headers of [
+        { Accept: "text/event-stream" },
+        { Accept: "application/json, text/event-stream" },
+        { Accept: "application/json" },
+        {},
+      ] as Array<Record<string, string>>) {
+        const sseRes = await app.request("/mcp", { method: "GET", headers });
+        assert.equal(sseRes.status, 405, `${label} expected 405 on GET /mcp with headers ${JSON.stringify(headers)}`);
+        assert.equal(sseRes.headers.get("allow"), "POST, OPTIONS", `${label} missing Allow header on GET /mcp`);
+        const sseBody = (await sseRes.json()) as { jsonrpc: string; error: { code: number } };
+        assert.equal(sseBody.jsonrpc, "2.0");
+        assert.equal(sseBody.error.code, -32000);
+      }
+
+      // - Human browser visits (Accept: text/html without SSE) still receive 200 discovery info
+      const browserRes = await app.request("/mcp", {
+        method: "GET",
+        headers: { Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" },
+      });
+      assert.equal(browserRes.status, 200, `${label} expected 200 on browser GET /mcp`);
+      const browserJson = (await browserRes.json()) as { endpoint: string; protocol: string };
+      assert.equal(browserJson.endpoint, "/mcp");
+
+      // - DELETE (and other non-POST methods) return 405 + Allow: POST, OPTIONS cleanly on stateless server
+      for (const method of ["DELETE", "PUT"] as const) {
+        const unsupportedRes = await app.request("/mcp", { method });
+        assert.equal(unsupportedRes.status, 405, `${label} expected 405 on ${method} /mcp`);
+        assert.equal(unsupportedRes.headers.get("allow"), "POST, OPTIONS", `${label} missing Allow header on ${method} /mcp`);
+      }
+
+      // - OPTIONS CORS preflight succeeds cleanly
+      const optionsRes = await app.request("/mcp", {
+        method: "OPTIONS",
+        headers: { Origin: "https://example.com", "Access-Control-Request-Method": "POST" },
+      });
+      assert.equal(optionsRes.status, 204, `${label} expected 204 on OPTIONS /mcp`);
 
       // Streamable HTTP MCP tools/list + tools/call
       const listRes = await app.request("/mcp", {
