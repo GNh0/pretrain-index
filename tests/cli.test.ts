@@ -175,6 +175,12 @@ describe("pretrain-index CLI argument parsing", () => {
     assert.ok(next.recommendations.every(t => !excluded.includes(t.id)));
   });
 
+  it("rejects empty entries in recommendation exclusions", () => {
+    const result = runCli(["recommend", "--exclude-ids=qk-norm,", "--exclude-ids=muon-optimizer"]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /exclude_ids.*empty/);
+  });
+
   it("passes canonical scale and backend to check-stack", () => {
     const result = runCliJson<{ scale_warnings: { id: string; requested_scale: string }[]; resolved_aliases: Record<string, string> }>([
       "check-stack", "muon-optimizer,multi-token-prediction", "--scale=tiny", "--backend=L4", "--json",

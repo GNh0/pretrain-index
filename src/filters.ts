@@ -11,15 +11,12 @@ const taxonomyFields = {
 
 export class FilterError extends Error {}
 
-// HTTP query parameters and CLI flags accept comma-separated lists or repeated values.
+// A list can combine comma-separated and repeated values.
 export function parseList(value: string | string[]) {
   return [value].flat().flatMap(s => s.split(",")).map(s => s.trim());
 }
 
-export function parseSelection(value: string | string[]) {
-  const ids = parseList(value);
-  return ids.length === 1 ? ids[0] : ids;
-}
+const listFilters = ["category", "exclude_categories", "blast_radius", "exclude_blast_radius", "exclude_ids"] as const;
 
 export type FilterInput = SearchParams & Omit<SetupParams, "budget_mode"> & { budget_mode?: string };
 
@@ -27,6 +24,16 @@ export function normalizeFilters(input: FilterInput, taxonomy: Taxonomy) {
   const { budget_mode, ...rest } = input;
   const applied_filters: SearchParams & SetupParams = { ...rest };
   const resolved: Record<string, string> = {};
+
+  for (const key of listFilters) {
+    const value = input[key];
+    if (value === undefined) continue;
+    const ids = parseList(value);
+    if (!ids.length || ids.includes("")) {
+      throw new FilterError(`${key} contains an empty ${key === "exclude_ids" ? "technique ID" : "ID"}.`);
+    }
+    applied_filters[key] = ids.length === 1 ? ids[0] : ids;
+  }
 
   if (budget_mode !== undefined) {
     const value = budget_mode.trim();
@@ -55,7 +62,7 @@ export function normalizeFilters(input: FilterInput, taxonomy: Taxonomy) {
   }
 
   for (const key of Object.keys(taxonomyFields) as (keyof typeof taxonomyFields)[]) {
-    const value = input[key];
+    const value = applied_filters[key];
     if (value === undefined) continue;
     const normalized = Array.isArray(value) ? value.map(id => canonical(key, id)) : canonical(key, value);
     Object.assign(applied_filters, { [key]: normalized });
