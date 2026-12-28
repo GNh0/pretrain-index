@@ -186,7 +186,7 @@ sources:
     url: https://arxiv.org/abs/2403.08295
     kind: paper
   - title: Accurate Structure Prediction of Biomolecular Interactions with AlphaFold 3
-    url: https://www.nature.com/articles/s41586-024-07487-w
+    url: https://doi.org/10.1038/s41586-024-07487-w
     kind: paper
   - title: Gemma 2 — Improving Open Language Models at a Practical Size
     url: https://arxiv.org/abs/2408.00118

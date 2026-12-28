@@ -15,7 +15,7 @@ techniques:
   - adamw-decoupled
 sources:
   - title: "Accurate structure prediction of biomolecular interactions with AlphaFold 3"
-    url: "https://www.nature.com/articles/s41586-024-07487-w"
+    url: "https://doi.org/10.1038/s41586-024-07487-w"
     kind: paper
 ---
 

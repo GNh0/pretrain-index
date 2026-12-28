@@ -61,16 +61,15 @@ Every technique and empirical observation in `pretrain-index` is grounded in pub
 | `ir.amd.com` | 1 |
 | `lesswrong.com` | 1 |
 | `llava-vl.github.io` | 1 |
-| `nature.com` | 1 |
 | `optimi.benjaminwarner.dev` | 1 |
 | `pytorch.org` | 1 |
 | `qwenlm.github.io` | 1 |
 | `thinkingmachines.ai` | 1 |
 | `tiiuae.github.io` | 1 |
 | `tridao.me` | 1 |
-| **Total** | **1123** |
+| **Total** | **1122** |
 
-## All 1123 Canonical Sources
+## All 1122 Canonical Sources
 
 | Source | Kind | Cited In |
 |---|---|---|
@@ -135,6 +134,7 @@ Every technique and empirical observation in `pretrain-index` is grounded in pub
 | [StarCoder 2 and The Stack v2: The Next Generation](https://arxiv.org/abs/2402.19173) | `paper` | [`pii-toxicity-and-opt-out-filtering`](techniques/data-curation/pii-toxicity-and-opt-out-filtering.md), [`repository-level-code-packing-toposort`](techniques/data-mixing-curriculum/repository-level-code-packing-toposort.md), [`lab:huggingface`](labs/huggingface/README.md) |
 | [The MiniMax-M2 Series: Mini Activations Unleashing Max Real-World Intelligence](https://arxiv.org/abs/2605.26494) | `report` | [`minimax-m2-stack`](recipes/minimax-m2-stack.md), [`lab:minimax`](labs/minimax/README.md), [`lab:minimax/minimax-m2`](labs/minimax/models/minimax-m2.md) |
 | [Genie 4: A new generation of world simulation — Google DeepMind](https://deepmind.google/blog/genie-4-a-new-generation-of-world-simulation) | `blog` | [`action-conditioned-world-models-genie`](techniques/video-world-models/action-conditioned-world-models-genie.md), [`long-horizon-memory-world-models`](techniques/video-world-models/long-horizon-memory-world-models.md), [`lab:google-deepmind`](labs/google-deepmind/README.md) |
+| [Accurate structure prediction of biomolecular interactions with AlphaFold 3](https://doi.org/10.1038/s41586-024-07487-w) | `paper` | [`equivariant-3d-molecular-pretraining`](techniques/scientific-robotics/equivariant-3d-molecular-pretraining.md), [`alphafold-3-stack`](recipes/alphafold-3-stack.md), [`lab:google-deepmind`](labs/google-deepmind/README.md) |
 | [Nemotron-CC: Transforming Common Crawl into a Refined Long-Horizon Pretraining Dataset](https://doi.org/10.18653/v1/2025.acl-long.123) | `paper` | [`model-based-quality-filtering`](techniques/data-curation/model-based-quality-filtering.md), [`synthetic-textbook-rephrasing`](techniques/data-curation/synthetic-textbook-rephrasing.md), [`nemotron-h-stack`](recipes/nemotron-h-stack.md) |
 | [Training Compute-Optimal Large Language Models](https://doi.org/10.52202/068431-2176) | `paper` | [`chinchilla-isoflop-scaling`](techniques/scaling-laws/chinchilla-isoflop-scaling.md), [`cosine-lr-schedule`](techniques/schedules-batching/cosine-lr-schedule.md), [`chinchilla-stack`](recipes/chinchilla-stack.md) |
 | [DeepSeek DeepEP Repository](https://github.com/deepseek-ai/DeepEP) | `repository` | [`expert-parallelism-deepep`](techniques/parallelism-communication/expert-parallelism-deepep.md), [`fused-distributed-load-balancing-moe-kernel`](techniques/moe-routing/fused-distributed-load-balancing-moe-kernel.md), [`lab:deepseek`](labs/deepseek/README.md) |
@@ -317,7 +317,6 @@ Every technique and empirical observation in `pretrain-index` is grounded in pub
 | [nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16) | `repository` | [`lab:nvidia`](labs/nvidia/README.md), [`lab:nvidia/nemotron-3-5`](labs/nvidia/models/nemotron-3-5.md) |
 | [Qwen3.8-Flash-Next Weights & Config (Hugging Face)](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) | `docs` | [`lab:alibaba-qwen`](labs/alibaba-qwen/README.md), [`lab:alibaba-qwen/qwen4`](labs/alibaba-qwen/models/qwen4.md) |
 | [Qwen4-35B-A3B Weights & Config (Hugging Face)](https://huggingface.co/Qwen/Qwen4-35B-A3B) | `docs` | [`lab:alibaba-qwen`](labs/alibaba-qwen/README.md), [`lab:alibaba-qwen/qwen4`](labs/alibaba-qwen/models/qwen4.md) |
-| [Accurate structure prediction of biomolecular interactions with AlphaFold 3](https://www.nature.com/articles/s41586-024-07487-w) | `paper` | [`alphafold-3-stack`](recipes/alphafold-3-stack.md), [`lab:google-deepmind`](labs/google-deepmind/README.md) |
 | [NVIDIA Launches Cosmos 3 (GTC Taipei May 2026)](https://nvidianews.nvidia.com/news/nvidia-launches-cosmos-3-the-open-frontier-foundation-model-for-physical-ai) | `blog` | [`lab:nvidia`](labs/nvidia/README.md), [`lab:nvidia/cosmos-3`](labs/nvidia/models/cosmos-3.md) |
 | [Fusing Distributed Load Balancing Inside Mega MoE Kernel](https://www.primeintellect.ai/blog/fused-load-balancing-mega-moe) | `blog` | [`fused-distributed-load-balancing-moe-kernel`](techniques/moe-routing/fused-distributed-load-balancing-moe-kernel.md), [`lab:prime-intellect`](labs/prime-intellect/README.md) |
 | [Qwen3.8-Flash-Next Official Blog](https://qwen.ai/blog?id=qwen3.8-flash-next) | `blog` | [`lab:alibaba-qwen`](labs/alibaba-qwen/README.md), [`lab:alibaba-qwen/qwen4`](labs/alibaba-qwen/models/qwen4.md) |
@@ -889,7 +888,6 @@ Every technique and empirical observation in `pretrain-index` is grounded in pub
 | [AWS EC2 Trainium Instance Types Documentation](https://docs.aws.amazon.com/ec2/latest/instancetypes/trn.html) | `docs` | [`lab:amazon-aws`](labs/amazon-aws/README.md) |
 | [PyTorch Regional Compilation Recipe](https://docs.pytorch.org/tutorials/recipes/regional_compilation.html) | `docs` | [`flex-attention-and-regional-compile`](techniques/memory-activation-kernels/flex-attention-and-regional-compile.md) |
 | [Accurate predictions on small data with a tabular foundation model (TabPFN v2, Nature 2025)](https://doi.org/10.1038/s41586-024-08328-6) | `paper` | [`tabular-prior-fitted-networks-tabpfn`](techniques/scientific-robotics/tabular-prior-fitted-networks-tabpfn.md) |
-| [Accurate structure prediction of biomolecular interactions with AlphaFold 3](https://doi.org/10.1038/s41586-024-07487-w) | `paper` | [`equivariant-3d-molecular-pretraining`](techniques/scientific-robotics/equivariant-3d-molecular-pretraining.md) |
 | [Alibaba HPN — A Data Center Network for Large Language Model Training (SIGCOMM '24)](https://doi.org/10.1145/3651890.3672265) | `paper` | [`lab:alibaba-qwen`](labs/alibaba-qwen/README.md) |
 | [Byte Latent Transformer: Patches Scale Better Than Tokens](https://doi.org/10.18653/v1/2025.acl-long.453) | `paper` | [`byte-latent-and-dynamic-patching`](techniques/tokenization/byte-latent-and-dynamic-patching.md) |
 | [Conditional Memory via Scalable Lookup: A New Axis of Sparsity for Large Language Models](https://doi.org/10.18653/v1/2026.acl-long.226) | `paper` | [`engram-and-hashed-ngram-memory`](techniques/memory-and-scaling/engram-and-hashed-ngram-memory.md) |
