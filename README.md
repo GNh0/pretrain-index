@@ -140,4 +140,6 @@ npm run deploy:pages   # deploys UI, REST API, Scalar /docs/, and /mcp to pretra
 
 ## License
 
-Original prose, schemas, and code are dedicated to the public domain under [CC0 1.0 Universal](LICENSE). Cited papers, repositories, and external material remain under their respective licenses.
+The knowledge base, including observations, pseudocode and dataset exports, stays under [CC0 1.0](LICENSES/CC0-1.0.txt). New software contributions, including tests, use [MIT](LICENSE).
+
+Earlier code stays available under CC0. See [LICENSING.md](LICENSING.md) for the exact cutoff and the additional MIT permissions granted for individual PRs.

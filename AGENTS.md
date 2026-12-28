@@ -62,6 +62,8 @@ Use progressive disclosure: fetch the manifest or compact index first, then read
 
 One file per entry. Never hand-edit generated files or central source indexes (they are compiled automatically to prevent merge conflicts).
 
+New software contributions use MIT. The corpus, including pseudocode and exported data, stays under CC0-1.0. See the [licensing guide](https://github.com/Sudhendra/pretrain-index/blob/main/LICENSING.md).
+
 ### Add a new technique
 1. Check if the mechanism already exists (`npm run cli -- search "<keywords>"`). If it does, enrich the existing file or append to `observations[]`.
 2. Copy `templates/technique.md` to `techniques/<category>/<kebab-case-id>.md`.

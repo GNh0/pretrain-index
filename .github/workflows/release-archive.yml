@@ -54,7 +54,8 @@ jobs:
         run: |
           mkdir -p release-artifacts
           tar -czf "release-artifacts/pretrain-index-${TAG}-corpus.tar.gz" \
-            README.md AGENTS.md CONTRIBUTING.md CITATION.cff LICENSE SOURCES.md taxonomy.yaml \
+            README.md AGENTS.md CONTRIBUTING.md CITATION.cff LICENSE LICENSES LICENSING.md \
+            SOURCES.md taxonomy.yaml \
             techniques recipes labs playbooks open-problems templates \
             .generated/static
           git bundle create "release-artifacts/pretrain-index-${TAG}.git.bundle" --all

@@ -6,6 +6,17 @@ import { test } from "node:test";
 import { CatalogDB } from "../src/db.ts";
 import { ROOT_DIR } from "../src/schema.ts";
 
+test("Hugging Face export ships the CC0 dataset license and citation", (t) => {
+  const cwd = mkdtempSync(join(ROOT_DIR, ".test export-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const out = join(cwd, "dataset");
+  execFileSync(process.execPath, ["--import", "tsx", "scripts/export-hf-dataset.ts", "--out", out], { cwd: ROOT_DIR });
+  const read = (file: string) => readFileSync(join(out, file), "utf8");
+  assert.equal(read("LICENSE"), readFileSync(join(ROOT_DIR, "LICENSES/CC0-1.0.txt"), "utf8"));
+  assert.match(read("README.md"), /^license: cc0-1\.0$/m);
+  assert.match(read("CITATION.cff"), /^license: CC0-1\.0$/m);
+});
+
 test("catalog commands run from a clean checkout with spaces in its path", async (t) => {
   // Stay under the project for dependency resolution, but never reuse its generated artifacts.
   const cwd = mkdtempSync(join(ROOT_DIR, ".test checkout-"));

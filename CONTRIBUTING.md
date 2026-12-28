@@ -2,6 +2,12 @@
 
 `pretrain-index` is designed so both humans and autonomous agents can contribute in parallel with **zero merge conflicts**, **compiler-style schema validation**, **executable Python checks**, and **live citation verification**.
 
+## Licensing your contribution
+
+By submitting a PR, you agree to contribute your original software changes under [MIT](LICENSE) and to dedicate your original knowledge base contributions, including example snippets, under [CC0 1.0](LICENSES/CC0-1.0.txt). If you update a technique and the CLI in the same PR, each part follows its own terms. Only contribute work you have the right to share on those terms.
+
+If you opened a PR before [#11](https://github.com/Sudhendra/pretrain-index/pull/11) merged, your original submission keeps its existing terms. We'll ask for explicit permission before treating that code as MIT. See [LICENSING.md](LICENSING.md) for the cutoff and earlier grants.
+
 ## Core Rules
 
 1. **One file per entry.** Add or edit only the relevant Markdown file in `techniques/`, `recipes/`, `labs/<lab-id>/`, `playbooks/`, or `open-problems/`. Never hand-edit `.generated/` or `SOURCES.md` (they are compiled automatically).
