@@ -140,6 +140,13 @@ describe("pretrain-index corpus & engine", () => {
     assert.equal(memSources.length, dbSources.length, "SQLite and MemoryCatalogStore source counts must match");
   });
 
+  it("matches manifest category counts to search totals including secondary categories", () => {
+    const { category_counts } = JSON.parse(bundle.staticAssets.manifestJson);
+    for (const { id } of db.taxonomy.categories) {
+      assert.equal(category_counts[id], db.searchTechniques({ category: id }).total, id);
+    }
+  });
+
   it("validates backend IDs, defaults portable entries and exports tags consistently", () => {
     const { TechniqueFrontmatterSchema: schema } = createSchemas();
     const meta = bundle.techniques[0].meta;
@@ -566,6 +573,39 @@ describe("pretrain-index corpus & engine", () => {
     }
   });
 
+  it("normalizes recommendation lists and rejects empty entries across REST and MCP", async () => {
+    const categories = ["optimizers", "schedules-batching", "data-curation"];
+    const scopes = ["config-only", "local-module", "optimizer-loop"];
+    const lists = {
+      category: categories, exclude_categories: categories,
+      blast_radius: scopes, exclude_blast_radius: scopes,
+      exclude_ids: db.recommendForSetup({ limit: 3 }).stack_check.checked_ids,
+    };
+    for (const app of [createApp(db, createNodeAssetProvider()), createApp(memStore, createBundleAssetProvider(bundle))]) {
+      const call = mcpClient(app);
+      for (const [key, ids] of Object.entries(lists)) {
+        const expected = db.recommendForSetup({ [key]: ids });
+        for (const input of [ids.join(", "), [ids.slice(0, 2).join(","), ids[2]]]) {
+          const report = await call("recommend_for_setup", { [key]: input });
+          assert.deepEqual(report.applied_filters[key], ids);
+          assert.deepEqual(report.setup[key], ids);
+          assert.deepEqual(report.stack_check.checked_ids, expected.stack_check.checked_ids);
+          const query = new URLSearchParams();
+          for (const value of [input].flat()) query.append(key, value);
+          const rest = await app.request("/api/v1/recommend?" + query);
+          assert.deepEqual(await rest.json(), expected);
+        }
+        const invalid = ids[0] + ", ," + ids[1];
+        const error = key === "exclude_ids" ? /exclude_ids contains an empty technique ID/ : new RegExp(key + ".*empty");
+        await call("recommend_for_setup", { [key]: invalid }, error);
+        await call("recommend_for_setup", { [key]: [ids[0], " "] }, error);
+        const res = await app.request("/api/v1/recommend?" + new URLSearchParams({ [key]: invalid }));
+        assert.equal(res.status, 400);
+        assert.match((await res.json()).error, error);
+      }
+    }
+  });
+
   it("accepts compact stack aliases and warns once for verdict or coverage mismatches", async () => {
     const ids = ["muon-optimizer", "multi-token-prediction", "gated-attention"];
     const expected = db.checkStack(ids, "cuda-ampere-ada", "tiny-speedrun");
@@ -598,6 +638,15 @@ describe("pretrain-index corpus & engine", () => {
       const url = "/api/v1/graph/check?ids=" + ids.join(",") + "&backend=L4&scale=";
       assert.deepEqual(await (await app.request(url + "tiny")).json(), { ...expected, resolved_aliases });
       assert.equal((await app.request(url + "small")).status, 400);
+    }
+  });
+
+  it("checks each recipe stack at its declared scale in both stores", () => {
+    for (const store of [db, memStore]) {
+      for (const { id, techniques, scale_regime } of store.listRecipes()) {
+        const expected = store.checkStack(techniques, undefined, scale_regime);
+        assert.deepEqual(store.getRecipe(id)?.stack_check, expected, id);
+      }
     }
   });
 
@@ -993,7 +1042,6 @@ describe("pretrain-index corpus & engine", () => {
       "/api/v1/labs?accelerator=TPU",
       "/api/v1/labs/deepseek",
       "/api/v1/sources?q=arxiv",
-      "/mcp",
     ];
 
     for (const { label, app } of apps) {
@@ -1018,6 +1066,46 @@ describe("pretrain-index corpus & engine", () => {
       // 404 check
       const notFound = await app.request("/api/v1/techniques/does-not-exist-xyz");
       assert.equal(notFound.status, 404, `${label} expected 404 for unknown technique`);
+
+      // Stateless Streamable HTTP /mcp method semantics:
+      // - GET with Accept: text/event-stream (or non-HTML clients) must return 405 + Allow: POST, OPTIONS
+      //   so MCP client SDKs stop polling GET /mcp instead of looping.
+      for (const headers of [
+        { Accept: "text/event-stream" },
+        { Accept: "application/json, text/event-stream" },
+        { Accept: "application/json" },
+        {},
+      ] as Array<Record<string, string>>) {
+        const sseRes = await app.request("/mcp", { method: "GET", headers });
+        assert.equal(sseRes.status, 405, `${label} expected 405 on GET /mcp with headers ${JSON.stringify(headers)}`);
+        assert.equal(sseRes.headers.get("allow"), "POST, OPTIONS", `${label} missing Allow header on GET /mcp`);
+        const sseBody = (await sseRes.json()) as { jsonrpc: string; error: { code: number } };
+        assert.equal(sseBody.jsonrpc, "2.0");
+        assert.equal(sseBody.error.code, -32000);
+      }
+
+      // - Human browser visits (Accept: text/html without SSE) still receive 200 discovery info
+      const browserRes = await app.request("/mcp", {
+        method: "GET",
+        headers: { Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" },
+      });
+      assert.equal(browserRes.status, 200, `${label} expected 200 on browser GET /mcp`);
+      const browserJson = (await browserRes.json()) as { endpoint: string; protocol: string };
+      assert.equal(browserJson.endpoint, "/mcp");
+
+      // - DELETE (and other non-POST methods) return 405 + Allow: POST, OPTIONS cleanly on stateless server
+      for (const method of ["DELETE", "PUT"] as const) {
+        const unsupportedRes = await app.request("/mcp", { method });
+        assert.equal(unsupportedRes.status, 405, `${label} expected 405 on ${method} /mcp`);
+        assert.equal(unsupportedRes.headers.get("allow"), "POST, OPTIONS", `${label} missing Allow header on ${method} /mcp`);
+      }
+
+      // - OPTIONS CORS preflight succeeds cleanly
+      const optionsRes = await app.request("/mcp", {
+        method: "OPTIONS",
+        headers: { Origin: "https://example.com", "Access-Control-Request-Method": "POST" },
+      });
+      assert.equal(optionsRes.status, 204, `${label} expected 204 on OPTIONS /mcp`);
 
       // Streamable HTTP MCP tools/list + tools/call
       const listRes = await app.request("/mcp", {
@@ -1052,6 +1140,87 @@ describe("pretrain-index corpus & engine", () => {
       const callJson = (await callRes.json()) as { result: { content: Array<{ text: string }> } };
       const diag = JSON.parse(callJson.result.content[0].text) as { interventions: Array<{ id: string }> };
       assert.ok(diag.interventions.some((t) => t.id === "qk-norm"));
+    }
+  });
+
+  it("normalizes diagnoseSymptom inputs and guards blank symptoms across stores, HTTP, and MCP", async () => {
+    const canonical = db.diagnoseSymptom("loss-spike");
+    const canonicalLarge = db.diagnoseSymptom("loss-spike", "large");
+    assert.ok(canonical.interventions.length > 0);
+    assert.ok(canonical.playbooks.length > 0);
+    assert.ok(canonicalLarge.interventions.length > 0);
+
+    for (const store of [db, memStore]) {
+      assert.deepEqual(store.diagnoseSymptom("LOSS-SPIKE"), canonical);
+      assert.deepEqual(store.diagnoseSymptom("  Loss-Spike  "), canonical);
+      assert.deepEqual(store.diagnoseSymptom("loss-spike", ""), canonical);
+      assert.deepEqual(store.diagnoseSymptom("loss-spike", "   "), canonical);
+      assert.deepEqual(store.diagnoseSymptom("  Loss-Spike  ", "  LARGE  "), canonicalLarge);
+
+      for (const blank of ["", "   "]) {
+        assert.deepEqual(store.diagnoseSymptom(blank), {
+          symptom: "",
+          scale: "all",
+          interventions: [],
+          playbooks: [],
+        });
+        assert.deepEqual(store.diagnoseSymptom(blank, " LARGE "), {
+          symptom: "",
+          scale: "large",
+          interventions: [],
+          playbooks: [],
+        });
+      }
+    }
+
+    const apps = [createApp(db, createNodeAssetProvider()), createApp(memStore, createBundleAssetProvider(bundle))];
+    for (const app of apps) {
+      const httpRes = await app.request("/api/v1/diagnose/LOSS-SPIKE?scale=LARGE");
+      assert.equal(httpRes.status, 200);
+      assert.deepEqual(await httpRes.json(), canonicalLarge);
+
+      const mcpRes = await app.request("/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "diagnose_symptom", arguments: { symptom: "LOSS-SPIKE", scale: "LARGE" } },
+        }),
+      });
+      assert.equal(mcpRes.status, 200);
+      const mcpJson = (await mcpRes.json()) as { result: { content: Array<{ text: string }> } };
+      assert.deepEqual(JSON.parse(mcpJson.result.content[0].text), canonicalLarge);
+    }
+  });
+
+  it("maintains exact ordering and detail parity between SQLite and MemoryCatalogStore across the corpus", () => {
+    assert.deepEqual(memStore.listLabs(), db.listLabs());
+    assert.deepEqual(memStore.listRecipes(), db.listRecipes());
+    assert.deepEqual(memStore.listPlaybooks(), db.listPlaybooks());
+    assert.deepEqual(memStore.listOpenProblems(), db.listOpenProblems());
+
+    const symptoms = [...new Set(bundle.playbooks.flatMap((p) => p.meta.symptoms))];
+    for (const symptom of symptoms) {
+      assert.deepEqual(memStore.diagnoseSymptom(symptom), db.diagnoseSymptom(symptom), `diagnoseSymptom parity for ${symptom}`);
+    }
+
+    for (const t of bundle.techniques) {
+      assert.deepEqual(memStore.getTechnique(t.meta.id), db.getTechnique(t.meta.id), `getTechnique parity for ${t.meta.id}`);
+      assert.deepEqual(memStore.traceLineage(t.meta.id), db.traceLineage(t.meta.id), `traceLineage parity for ${t.meta.id}`);
+    }
+
+    for (const l of bundle.labs) {
+      assert.deepEqual(memStore.getLab(l.meta.id), db.getLab(l.meta.id), `getLab parity for ${l.meta.id}`);
+    }
+
+    for (const [a, b] of [
+      ["deepseek-v4-stack", "nemotron-3-stack"],
+      ["glm-4-5-stack", "nemotron-3-stack"],
+      ["glm-5-stack", "nemotron-3-stack"],
+    ] as const) {
+      assert.deepEqual(memStore.diffRecipes(a, b), db.diffRecipes(a, b), `diffRecipes parity for ${a} -> ${b}`);
     }
   });
 });

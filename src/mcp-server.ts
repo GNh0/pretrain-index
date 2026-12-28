@@ -27,7 +27,7 @@ function errorResult(message: string) {
 
 const value = z.string().trim().min(1);
 const filterValue = value.optional();
-const idList = z.union([value, z.array(value).min(1)]).optional();
+const idList = z.union([z.string(), z.array(z.string()).min(1)]).optional();
 const backend = filterValue.describe("Hardware backend ID or accelerator name, e.g. apple-mlx, L4 or H100");
 const hardware_backend = filterValue.describe("Alias for backend");
 const techniqueIds = z.array(value).min(1);
@@ -209,7 +209,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
         backend,
         hardware_backend,
         hardware: filterValue.describe("Alias for backend"),
-        technique: idList.describe("Single technique ID or list of IDs, alias for ids"),
+        technique: z.union([value, techniqueIds]).optional().describe("Single technique ID or list of IDs, alias for ids"),
         scale: setupFields.scale,
         scale_regime: setupFields.scale_regime,
         compact: z.boolean().optional().describe("Accepted for compatibility. Stack reports are already compact."),
@@ -386,7 +386,7 @@ export function createMcpServer(store: CatalogStore, assets?: StaticAssetProvide
     "recommend_for_setup",
     {
       title: "Recommend a Pre-training Stack",
-      description: "Recommend a compatible training stack for a model scale, accelerator, optimization goal and budget. Filter by edit scope or step overhead. Includes prerequisites and conflicts.",
+      description: "Recommend a compatible training stack for a model scale, accelerator, optimization goal and budget. Category, blast radius and exclusion filters accept single IDs, comma-separated lists or arrays. Includes prerequisites and conflicts.",
       inputSchema: retrievalSchema({
         ...setupFields,
         category: idList.describe("Include any primary or secondary category ID"),
@@ -482,17 +482,62 @@ export async function handleMcpHttpRequest(
   assets?: StaticAssetProvider,
 ): Promise<Response> {
   if (request.method === "GET") {
+    const accept = (request.headers.get("accept") ?? "").toLowerCase();
+    // Keep friendly discovery info only for human browser visits (Accept: text/html without SSE).
+    // MCP Streamable HTTP clients send Accept: text/event-stream (or omit text/html); returning
+    // 405 Method Not Allowed tells the client SDK this stateless server has no SSE stream so it
+    // stops polling GET /mcp instead of entering a reconnect loop.
+    if (accept.includes("text/html") && !accept.includes("text/event-stream")) {
+      return new Response(
+        JSON.stringify({
+          name: "pretrain-index",
+          protocol: "MCP Streamable HTTP (stateless)",
+          endpoint: "/mcp",
+          usage: "Send JSON-RPC 2.0 POST requests with Accept: application/json, text/event-stream",
+          docs: "/docs/",
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json; charset=utf-8" },
+        },
+      );
+    }
+
     return new Response(
       JSON.stringify({
-        name: "pretrain-index",
-        protocol: "MCP Streamable HTTP (stateless)",
-        endpoint: "/mcp",
-        usage: "Send JSON-RPC 2.0 POST requests with Accept: application/json, text/event-stream",
-        docs: "/docs/",
+        jsonrpc: "2.0",
+        error: {
+          code: -32000,
+          message: "Method not allowed: stateless MCP server does not support GET SSE streams. Use POST /mcp.",
+        },
+        id: null,
       }),
       {
-        status: 200,
-        headers: { "Content-Type": "application/json; charset=utf-8" },
+        status: 405,
+        headers: {
+          Allow: "POST, OPTIONS",
+          "Content-Type": "application/json; charset=utf-8",
+        },
+      },
+    );
+  }
+
+  if (request.method !== "POST") {
+    return new Response(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        error: {
+          code: -32000,
+          message: `Method not allowed: ${request.method} is not supported on stateless /mcp. Use POST /mcp.`,
+        },
+        id: null,
+      }),
+      {
+        status: 405,
+        headers: {
+          Allow: "POST, OPTIONS",
+          "Content-Type": "application/json; charset=utf-8",
+        },
       },
     );
   }

@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { buildCatalog, DB_PATH, STATIC_DIR } from "./build.ts";
 import { CatalogDB } from "./db.ts";
 import { validateCorpus } from "./parser.ts";
-import { FilterError, normalizeFilters, parseSelection } from "./filters.ts";
+import { FilterError, normalizeFilters } from "./filters.ts";
 import { notFound } from "./retrieval.ts";
 
 const CLI_OPTIONS = {
@@ -115,16 +115,16 @@ const db = new CatalogDB(DB_PATH);
 try {
   const { applied_filters: setup, ...info } = normalizeFilters({
     backend: flags.backend,
-    category: flags.category && parseSelection(flags.category),
-    blast_radius: flags["blast-radius"] && parseSelection(flags["blast-radius"]),
+    category: flags.category,
+    blast_radius: flags["blast-radius"],
     step_overhead: flags["step-overhead"],
     ...(cmd === "search" && { tier: flags.tier, verdict: flags.verdict }),
     ...(cmd === "recommend" && {
       budget_mode: flags["budget-mode"],
-      exclude_ids: flags["exclude-ids"] && parseSelection(flags["exclude-ids"]),
+      exclude_ids: flags["exclude-ids"],
       diverse_categories: flags["diverse-categories"],
-      exclude_blast_radius: flags["exclude-blast-radius"] && parseSelection(flags["exclude-blast-radius"]),
-      exclude_categories: flags["exclude-categories"] && parseSelection(flags["exclude-categories"]),
+      exclude_blast_radius: flags["exclude-blast-radius"],
+      exclude_categories: flags["exclude-categories"],
     }),
     modality: flags.modality,
     scale: flags.scale,

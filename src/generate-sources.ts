@@ -33,6 +33,7 @@ export function generateSourcesMarkdown(rootDir: string = ROOT_DIR): { totalSour
     {
       url: string;
       title: string;
+      fromObservation: boolean;
       kind: string;
       host: string;
       techniques: Map<string, string>;
@@ -46,6 +47,7 @@ export function generateSourcesMarkdown(rootDir: string = ROOT_DIR): { totalSour
     title: string,
     kind: string,
     ref: { type: "technique" | "recipe" | "lab"; id: string; relPath: string },
+    fromObservation = false,
   ) => {
     const url = canonicalizeUrl(rawUrl);
     let host = "external";
@@ -59,6 +61,7 @@ export function generateSourcesMarkdown(rootDir: string = ROOT_DIR): { totalSour
       entry = {
         url,
         title: title.trim(),
+        fromObservation,
         kind,
         host,
         techniques: new Map(),
@@ -66,7 +69,12 @@ export function generateSourcesMarkdown(rootDir: string = ROOT_DIR): { totalSour
         labs: new Map(),
       };
       byUrl.set(url, entry);
-    } else if (title.trim().length > entry.title.length && kind !== "observation") {
+    } else if (entry.fromObservation && !fromObservation) {
+      // Observation labels are a fallback until a source declares its title.
+      entry.title = title.trim();
+      entry.kind = kind;
+      entry.fromObservation = false;
+    } else if (entry.fromObservation === fromObservation && title.trim().length > entry.title.length) {
       entry.title = title.trim();
     }
     if (ref.type === "technique") entry.techniques.set(ref.id, ref.relPath);
@@ -79,7 +87,7 @@ export function generateSourcesMarkdown(rootDir: string = ROOT_DIR): { totalSour
       register(s.url, s.title, s.kind, { type: "technique", id: t.meta.id, relPath: t.relPath });
     }
     for (const o of t.meta.observations) {
-      register(o.source_url, o.source_label, "paper", { type: "technique", id: t.meta.id, relPath: t.relPath });
+      register(o.source_url, o.source_label, "paper", { type: "technique", id: t.meta.id, relPath: t.relPath }, true);
     }
   }
 

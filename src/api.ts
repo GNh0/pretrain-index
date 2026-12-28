@@ -3,7 +3,7 @@ import { Scalar } from "@scalar/hono-api-reference";
 import { cors } from "hono/cors";
 import { handleMcpHttpRequest } from "./mcp-server.ts";
 import { HTTPException } from "hono/http-exception";
-import { FilterError, normalizeFilters, parseList, parseSelection } from "./filters.ts";
+import { FilterError, normalizeFilters, parseList } from "./filters.ts";
 import { notFound, techniqueView } from "./retrieval.ts";
 import type { CatalogStore, StaticAssetProvider } from "./store.ts";
 
@@ -70,7 +70,7 @@ export function createApp(db: CatalogStore, assets: StaticAssetProvider) {
   const backend = z.string().optional().openapi({ description: "Hardware backend ID or accelerator name", example: "H100" });
   const step_overhead = z.string().optional().openapi({ description: "Per-step cost from the manifest", example: "low" });
   const list = z.union([z.string(), z.array(z.string()).min(1)]).openapi({ description: "Comma-separated or repeated values" });
-  const selection = list.transform(parseSelection).optional();
+  const selection = list.optional();
   const invalidFilters = { description: "Invalid filters", content: { "application/json": { schema: ErrorSchema } } };
 
   const searchRoute = createRoute({
