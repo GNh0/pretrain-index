@@ -6,7 +6,7 @@
 
 By submitting a PR, you agree to contribute your original software changes under [MIT](LICENSE) and to dedicate your original knowledge base contributions, including example snippets, under [CC0 1.0](LICENSES/CC0-1.0.txt). If you update a technique and the CLI in the same PR, each part follows its own terms. Only contribute work you have the right to share on those terms.
 
-See [LICENSING.md](LICENSING.md) for the full breakdown. If your PR predates the split, we'll ask before applying MIT to your code.
+If you opened a PR before [#11](https://github.com/Sudhendra/pretrain-index/pull/11) merged, your original submission keeps its existing terms. We'll ask for explicit permission before treating that code as MIT. See [LICENSING.md](LICENSING.md) for the cutoff and earlier grants.
 
 ## Core Rules
 

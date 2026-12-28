@@ -140,6 +140,6 @@ npm run deploy:pages   # deploys UI, REST API, Scalar /docs/, and /mcp to pretra
 
 ## License
 
-The knowledge base, including observations, pseudocode and dataset exports, stays under [CC0 1.0](LICENSES/CC0-1.0.txt). The software (CLI, MCP server, API, search engine and web app) uses [MIT](LICENSE).
+The knowledge base, including observations, pseudocode and dataset exports, stays under [CC0 1.0](LICENSES/CC0-1.0.txt). New software contributions, including tests, use [MIT](LICENSE).
 
-Everything previously released under CC0 remains available under CC0. See [LICENSING.md](LICENSING.md) for the scope of each license and how earlier contributions are handled.
+Earlier code stays available under CC0. See [LICENSING.md](LICENSING.md) for the exact cutoff and the additional MIT permissions granted for individual PRs.
